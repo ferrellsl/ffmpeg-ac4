@@ -23,6 +23,8 @@
 
 #include <stdint.h>
 
+#include "libavutil/mem_internal.h"
+
 static const uint8_t aspx_hcb_env_level_15_f0_bits[71] = {
      7,  9,  9,  9,  9,  8,  8,  7,  7,  7,  7,  7,  6,  6,  6,  6,
      6,  6,  6,  6,  6,  6,  5,  5,  5,  5,  5,  5,  5,  5,  4,  5,
@@ -1260,7 +1262,9 @@ static const uint32_t acpl_hcb_gamma_fine_dt_codes[81] = {
     0x031e10,
 };
 
-static const float qwin[640] = {
+/* Must be 16-byte aligned or better: it is passed to fdsp->vector_fmul(), whose
+ * ARM NEON version loads with :128 alignment hints and SIGBUSes otherwise. */
+DECLARE_ALIGNED(32, static const float, qwin)[640] = {
     0,
     1.990318758627504e-004,  2.494762615491542e-004,  3.021769445225078e-004,
     3.548460080857985e-004,  4.058915811480806e-004,  4.546408052001889e-004,
