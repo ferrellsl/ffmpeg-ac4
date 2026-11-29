@@ -253,7 +253,7 @@ typedef struct SubstreamChannel {
     int     env_idx[19];
     ACState acs;
 
-    float   pcm[2048];
+    DECLARE_ALIGNED(32, float, pcm)[2048];
 
     DECLARE_ALIGNED(32, float, qmf_filt)[640];
     DECLARE_ALIGNED(32, float, qsyn_filt)[1280];
