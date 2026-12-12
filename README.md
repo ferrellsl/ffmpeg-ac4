@@ -10,6 +10,13 @@ It is the FFmpeg behind a Kodi build that plays AC-4 sound.
 
 **New: 5.1.4 Atmos broadcasts now play as 5.1** on the [`ffmpeg-6.0.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-6.0.1) branch, in the [Kodi builds](https://github.com/ferrellsl/kodi-ac4/releases/latest). This older FFmpeg 4.3 tree rejects such streams with an error.
 
+## The current version: FFmpeg 9.1
+
+New work goes into the [`ffmpeg-9.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-9.1)
+branch. It has the decoder as a single small patch, fixes crashes on damaged
+streams, and is slightly more accurate. This FFmpeg 4.3 tree and the
+`ffmpeg-6.0.1` branch don't have those fixes.
+
 ## Kodi 21.3 and FFmpeg 6.0.1
 
 The decoder has been ported to FFmpeg 6.0.1, the FFmpeg that Kodi 21.3
