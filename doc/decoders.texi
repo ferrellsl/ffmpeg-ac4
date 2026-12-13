@@ -332,6 +332,59 @@ Loud sounds are fully compressed.  Soft sounds are enhanced.
 
 @end table
 
+@section ac4
+
+AC-4 audio decoder (ETSI TS 103 190-1 and TS 103 190-2), for channel-based
+audio from mono to 7.1.4.
+
+The output is at 48 kHz, or 44.1 kHz for streams coded at that rate. At frame
+rates for which the codec works at another rate internally, such as 25 and
+29.97 fps, the decoder resamples to 48 kHz. At 29.97 fps a frame then has 1601
+or 1602 samples, in the sequence of five frames that the stream signals. The
+output leaves out the latency of the decoder at the start, and gives those
+samples at the end of the stream, so that it lines up with the timestamps.
+Skips and discard padding of the container apply on top of that; the padding
+of a packet is left out where the latency puts the end of its audio, also in
+the middle of the stream. A frame that loses samples at its start keeps the
+timestamp of its first remaining sample; when padding falls inside a frame, the
+samples after it are joined to those before. With @code{-flags2 +skip_manual},
+padding at the start or end of a frame is exported as its skip or padding, and
+padding inside a frame stays in the output. Up to four lost frames are
+concealed. After a longer gap or a seek, output starts
+again at the next I-frame without filling the gap, and as at the start, without
+the latency of the decoder; the end of the audio before the gap is lost.
+
+Immersive stereo (IMS) presentations are decoded as stereo.
+
+Not supported, and rejected with an error: object audio (A-JOC), 7.x without
+height channels, A-CPL modes 1 and 3, the speech
+spectral frontend, presentations with separate dialogue, bitstream version 1
+presentations with @code{presentation_config} 7, and frames split over several
+substreams or frames. Presentations of versions above 2 are skipped. Of a
+presentation with associated audio, only the main audio is decoded.
+
+A packet holds a raw AC-4 frame or AC-4 sync frames. Several sync frames in one
+packet are decoded one after the other.
+
+@subsection AC-4 Decoder Options
+
+@table @option
+
+@item -presentation @var{id}
+Decode the presentation with this @code{presentation_id}, the identifier MP4
+and DASH signal for it. In a stream whose presentations carry no identifier,
+it is their index. The default, -1, selects the first presentation that can be
+decoded and keeps to it, also when the presentations change order.
+
+@item -downmix @var{channel_layout}
+Downmix immersive audio to 5.1 or 7.1. Both @samp{5.1} and @samp{5.1(side)}
+request the 5.1 downmix, which has side surrounds; @samp{7.1} requests the 7.1
+one. Other layouts are rejected. Streams with fewer channels are not changed.
+The downmix uses the default coefficients and ignores custom downmix
+parameters in the bitstream.
+
+@end table
+
 @section dca
 
 DCA (DTS Coherent Acoustics) audio decoder, including the DTS-HD extensions.
