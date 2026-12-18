@@ -372,7 +372,7 @@ typedef struct PresentationInfo {
 #define RS_TAPS   32       ///< of the filter of the sample rate converter
 #define RS_PHASES 1024
 
-#define MAX_CUTS 4
+#define MAX_CUTS 6
 
 typedef struct AC4Cut {
     int start, end;
@@ -412,8 +412,7 @@ typedef struct AC4DecodeContext {
      * frame, as the latency of the decoder puts the end of a packet in the frames after it */
     AC4Cut          cut[MAX_CUTS];
     int             nb_cuts;
-    int             manual_discard;         ///< padding to export on the last frame of the drain
-    int64_t         next_pts;               ///< of the output after the last frame
+    int64_t         next_pts;               ///< of the output after the last frame, cuts included
     int             num_qmf_timeslots;
     int             num_aspx_timeslots;
     int             num_ts_in_ats;
@@ -833,6 +832,7 @@ static av_cold int ac4_decode_init(AVCodecContext *avctx)
     s->selected_id = -1;
     s->rs_phase = -1;
     s->skip_latency = 1;
+    s->next_pts = AV_NOPTS_VALUE;
 
     s->fdsp = avpriv_float_dsp_alloc(avctx->flags & AV_CODEC_FLAG_BITEXACT);
     if (!s->fdsp)
@@ -1474,7 +1474,6 @@ static void reset_substream(AC4DecodeContext *s)
     s->skip_latency = 1;
     s->drain_samples = 0;
     s->nb_cuts = 0;
-    s->manual_discard = 0;
 }
 
 static void free_channels(Substream *ss)
@@ -1506,6 +1505,22 @@ static int alloc_channels(Substream *ss, int channel_mode)
     return 0;
 }
 
+/* The sample rate and the frame rate, and what depends on them (TS 103 190-1 4.3.3.2.5, 4.3.3.2.6) */
+static void set_frame_rate(AC4DecodeContext *s, int fs_index, int frame_rate_index)
+{
+    s->fs_index = fs_index;
+    s->frame_rate_index = frame_rate_index;
+    s->frame_len_base = frame_len_base_48khz[frame_rate_index];
+    s->frame_len_base_idx = frame_len_base_idx_48khz[frame_rate_index];
+    s->pcm_delay = frame_alignment[frame_rate_index][0];
+    s->control_delay = frame_alignment[frame_rate_index][1];
+    s->num_ts_in_ats = get_num_ts_in_ats(s->frame_len_base);
+    s->resampling_ratio = resampling_ratios[frame_rate_index];
+    s->num_qmf_timeslots = s->frame_len_base / 64;
+    s->num_aspx_timeslots = s->num_qmf_timeslots / s->num_ts_in_ats;
+    s->ts_offset_hfgen = 3 * s->num_ts_in_ats;
+}
+
 static int ac4_toc(AC4DecodeContext *s)
 {
     GetBitContext *gb = &s->gbc;
@@ -1528,34 +1543,19 @@ static int ac4_toc(AC4DecodeContext *s)
     }
 
     fs_index = get_bits1(gb);
-    if (fs_index != s->fs_index)
-        reset_substream(s);         // 44.1 and 48 kHz can share a frame length
-    s->fs_index = fs_index;
     frame_rate_index = get_bits(gb, 4);
-    /* checked before it's kept: concealment and the drain go on with the last valid one */
-    if (!frame_len_base_48khz[frame_rate_index] || (!s->fs_index && frame_rate_index != 13)) {
-        av_log(s->avctx, AV_LOG_ERROR, "invalid frame_rate_index: %d at %d Hz\n",
-               frame_rate_index, s->fs_index ? 48000 : 44100);
-        return AVERROR_INVALIDDATA;
-    }
-    s->frame_rate_index = frame_rate_index;
-    s->frame_len_base = frame_len_base_48khz[s->frame_rate_index];
-    if (s->frame_len_base_idx != frame_len_base_idx_48khz[s->frame_rate_index] ||
-        s->pcm_delay != frame_alignment[s->frame_rate_index][0])
-        reset_substream(s);
-    s->pcm_delay = frame_alignment[s->frame_rate_index][0];
-    s->control_delay = frame_alignment[s->frame_rate_index][1];
-    s->num_ts_in_ats = get_num_ts_in_ats(s->frame_len_base);
-    s->frame_len_base_idx = frame_len_base_idx_48khz[s->frame_rate_index];
-    s->resampling_ratio = resampling_ratios[s->frame_rate_index];
-    s->num_qmf_timeslots = s->frame_len_base / 64;
-    s->num_aspx_timeslots = s->num_qmf_timeslots / s->num_ts_in_ats;
-    s->ts_offset_hfgen = 3 * s->num_ts_in_ats;
-    s->iframe_global = get_bits1(gb);
     if (s->sequence_counter > 1020) {
         av_log(s->avctx, AV_LOG_ERROR, "invalid sequence counter: %d\n", s->sequence_counter);
         return AVERROR_INVALIDDATA;
     }
+    if (!frame_len_base_48khz[frame_rate_index] || (!fs_index && frame_rate_index != 13)) {
+        av_log(s->avctx, AV_LOG_ERROR, "invalid frame_rate_index: %d at %d Hz\n",
+               frame_rate_index, fs_index ? 48000 : 44100);
+        return AVERROR_INVALIDDATA;
+    }
+    /* the caller restores the rate if the frame is rejected, and resets the decoder if it changed */
+    set_frame_rate(s, fs_index, frame_rate_index);
+    s->iframe_global = get_bits1(gb);
     if (get_bits1(gb)) {
         s->nb_presentations = 1;
     } else {
@@ -6836,38 +6836,27 @@ static int decoder_latency(const AC4DecodeContext *s)
     return av_rescale(d + RS_TAPS / 2, s->rs_out5, 5 * s->frame_len_base) - 1;
 }
 
-/* Leave out of the frame the parts of the cuts in it, past the first skip samples that are left
- * out anyway, and make the cuts count from the next frame. With AV_CODEC_FLAG2_SKIP_MANUAL, the
- * samples stay, and only the number that would have been left out is returned. */
-static int apply_cuts(AC4DecodeContext *s, AVFrame *frame, int skip, int manual)
+/* Take the parts of the cuts in the n samples of a frame, past its first skip samples, which are
+ * left out anyway, in order and without overlaps, and make the cuts count from the next frame.
+ * Returns how many parts there are. */
+static int take_cuts(AC4DecodeContext *s, int n, int skip, AC4Cut *part)
 {
-    const int n = frame->nb_samples, nb_ch = s->avctx->ch_layout.nb_channels;
-    int dst = 0, src = 0, removed = 0, i, j;
+    int nb = 0, pos = av_clip(skip, 0, n), i, j;
 
-    /* in order of start, so that each sample is removed once */
     for (i = 1; i < s->nb_cuts; i++)
         for (j = i; j > 0 && s->cut[j].start < s->cut[j - 1].start; j--)
             FFSWAP(AC4Cut, s->cut[j], s->cut[j - 1]);
     for (i = 0; i < s->nb_cuts; i++) {
-        const int a = av_clip(FFMAX(s->cut[i].start, skip), src, n);
+        const int a = av_clip(s->cut[i].start, pos, n);
         const int b = av_clip(s->cut[i].end, a, n);
 
         if (b <= a)
             continue;
-        if (!manual && dst != src)
-            for (int ch = 0; ch < nb_ch; ch++)
-                memmove((float *)frame->extended_data[ch] + dst,
-                        (float *)frame->extended_data[ch] + src, (a - src) * sizeof(float));
-        dst += a - src;
-        removed += b - a;
-        src = b;
-    }
-    if (!manual) {
-        if (dst != src)
-            for (int ch = 0; ch < nb_ch; ch++)
-                memmove((float *)frame->extended_data[ch] + dst,
-                        (float *)frame->extended_data[ch] + src, (n - src) * sizeof(float));
-        frame->nb_samples = n - removed;
+        if (nb && part[nb - 1].end == a)
+            part[nb - 1].end = b;
+        else
+            part[nb++] = (AC4Cut){ a, b };
+        pos = b;
     }
 
     for (i = j = 0; i < s->nb_cuts; i++) {
@@ -6878,7 +6867,62 @@ static int apply_cuts(AC4DecodeContext *s, AVFrame *frame, int skip, int manual)
         j++;
     }
     s->nb_cuts = j;
-    return removed;
+    return nb;
+}
+
+/* Leave out of the frame the cut samples past the skip, keeping its timestamp that of the first
+ * sample left. A cut inside the frame joins the samples before and after it, so these are early
+ * by its length. With AV_CODEC_FLAG2_SKIP_MANUAL, the samples stay, and the cuts at the start and
+ * the end are exported as skip and padding; those inside can't be, and stay in. */
+static int apply_cuts(AVCodecContext *avctx, AVFrame *frame, int skip)
+{
+    AC4DecodeContext *s = avctx->priv_data;
+    const int n = frame->nb_samples, nb_ch = avctx->ch_layout.nb_channels;
+    AC4Cut part[MAX_CUTS];
+    const int nb = take_cuts(s, n, skip, part);
+    int lead = 0, trail = 0, dst = 0, src = 0;
+
+    if (!nb)
+        return 0;
+    skip = av_clip(skip, 0, n);
+    if (part[0].start == skip)
+        lead = part[0].end - part[0].start;
+    if (part[nb - 1].end == n)
+        trail = part[nb - 1].end - part[nb - 1].start;
+
+    if (avctx->flags2 & AV_CODEC_FLAG2_SKIP_MANUAL) {
+        AVFrameSideData *side = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
+
+        if (lead == n - skip)
+            lead = 0;               // all of it: as padding, which fits the end of the stream
+        if (!side) {
+            side = av_frame_new_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES, 10);
+            if (!side)
+                return AVERROR(ENOMEM);
+            memset(side->data, 0, side->size);
+        }
+        if (lead)
+            AV_WL32(side->data, skip + lead);
+        AV_WL32(side->data + 4, trail);
+        return 0;
+    }
+
+    for (int i = 0; i < nb; i++) {
+        if (dst != src)
+            for (int ch = 0; ch < nb_ch; ch++)
+                memmove((float *)frame->extended_data[ch] + dst,
+                        (float *)frame->extended_data[ch] + src, (part[i].start - src) * sizeof(float));
+        dst += part[i].start - src;
+        src  = part[i].end;
+    }
+    if (dst != src)
+        for (int ch = 0; ch < nb_ch; ch++)
+            memmove((float *)frame->extended_data[ch] + dst,
+                    (float *)frame->extended_data[ch] + src, (n - src) * sizeof(float));
+    frame->nb_samples = dst + n - src;
+    if (lead && frame->pts != AV_NOPTS_VALUE && avctx->pkt_timebase.num)
+        frame->pts += av_rescale_q(lead, (AVRational){ 1, avctx->sample_rate }, avctx->pkt_timebase);
+    return 0;
 }
 
 /* The padding of a packet is the end of its audio, which the latency of the decoder puts after
@@ -6898,6 +6942,34 @@ static void add_cut(AC4DecodeContext *s, int n, int padding)
     s->nb_cuts++;
 }
 
+/* The samples the output of a lost frame would have had, from the phase of the sample rate
+ * converter for its sequence counter, which the next frame sets again. */
+static int lost_frame_samples(const AC4DecodeContext *s, int sequence_counter)
+{
+    const int t = sequence_counter % 5;
+
+    if (!s->rs_out5)
+        return s->frame_len_base;
+    return (t + 1) * s->rs_out5 / 5 - t * s->rs_out5 / 5;
+}
+
+/* What would have been left out of the output of a lost frame of n samples is left out with it. */
+static void skip_lost_output(AVCodecContext *avctx, int n)
+{
+    AC4DecodeContext *s = avctx->priv_data;
+    AC4Cut part[MAX_CUTS];
+
+    take_cuts(s, n, 0, part);
+    avctx->internal->skip_samples = FFMAX(avctx->internal->skip_samples - n, 0);
+}
+
+static void set_duration(AVCodecContext *avctx, AVFrame *frame)
+{
+    if (avctx->pkt_timebase.num)
+        frame->duration = av_rescale_q(frame->nb_samples, (AVRational){ 1, avctx->sample_rate },
+                                       avctx->pkt_timebase);
+}
+
 /* At the end of the stream, output what is still in the decoder: as many samples as its latency,
  * after the last frame, from frames of silence. */
 static int drain_frame(AVCodecContext *avctx, AVFrame *frame, int *got_frame_ptr)
@@ -6912,49 +6984,47 @@ static int drain_frame(AVCodecContext *avctx, AVFrame *frame, int *got_frame_ptr
     float *pcm[12];
     int ret;
 
-    const int manual = !!(avctx->flags2 & AV_CODEC_FLAG2_SKIP_MANUAL);
-
-    if (!s->have_iframe || s->unsupported || s->drain_samples <= 0)
+    if (!s->have_iframe || s->unsupported)
         return 0;
 
-    s->sequence_counter = 0;        // the next frame for the phase of the sample rate converter
-    frame->nb_samples = s->rs_out5 ? resampler_samples(s) : s->frame_len_base;
-    if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
-        return ret;
-    for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
-        pcm[ch] = s->rs_out5 ? s->rs_in[ch] + RS_TAPS : (float *)frame->extended_data[ch];
-
-    conceal_frame(s, &ssi, pcm);
-    if (s->rs_out5)
+    /* a frame that is cut out entirely would end the drain: go on to the next one */
+    while (s->drain_samples > 0) {
+        s->sequence_counter = 0;    // the next frame for the phase of the sample rate converter
+        frame->nb_samples = s->rs_out5 ? resampler_samples(s) : s->frame_len_base;
+        if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
+            return ret;
         for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
-            resample(s, s->rs_in[ch], (float *)frame->extended_data[ch], frame->nb_samples);
+            pcm[ch] = s->rs_out5 ? s->rs_in[ch] + RS_TAPS : (float *)frame->extended_data[ch];
 
-    frame->nb_samples = FFMIN(frame->nb_samples, s->drain_samples);
-    s->drain_samples -= frame->nb_samples;
-    /* the padding of the last packet is at the end of what the decoder still holds */
-    ret = apply_cuts(s, frame, 0, manual);
-    if (manual)
-        s->manual_discard += ret;
-    if (!frame->nb_samples) {
+        conceal_frame(s, &ssi, pcm);
+        if (s->rs_out5)
+            for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
+                resample(s, s->rs_in[ch], (float *)frame->extended_data[ch], frame->nb_samples);
+
+        frame->nb_samples = FFMIN(frame->nb_samples, s->drain_samples);
+        s->drain_samples -= frame->nb_samples;
+
+        /* not the timing of the last packet: these samples follow its output; nor its skip and
+         * padding, which apply once */
+        frame->pts = s->next_pts;
+        if (s->next_pts != AV_NOPTS_VALUE)
+            s->next_pts += av_rescale_q(frame->nb_samples, (AVRational){ 1, avctx->sample_rate },
+                                        avctx->pkt_timebase);
+        side = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
+        if (side && side->size >= 10) {
+            AV_WL32(side->data, 0);
+            AV_WL32(side->data + 4, 0);
+        }
+        /* the padding of the last packets is at the end of what the decoder still holds */
+        if ((ret = apply_cuts(avctx, frame, 0)) < 0)
+            return ret;
+        if (frame->nb_samples) {
+            set_duration(avctx, frame);
+            *got_frame_ptr = 1;
+            return 0;
+        }
         av_frame_unref(frame);
-        return 0;
     }
-
-    /* not the timing of the last packet: these samples follow its output */
-    frame->pts = s->next_pts;
-    frame->duration = avctx->pkt_timebase.num ?
-        av_rescale_q(frame->nb_samples, (AVRational){ 1, avctx->sample_rate }, avctx->pkt_timebase) : 0;
-    if (s->next_pts != AV_NOPTS_VALUE)
-        s->next_pts += frame->duration;
-    /* nor its skip and padding, which apply once: with AV_CODEC_FLAG2_SKIP_MANUAL, the padding in
-     * the drain is exported on its last frame */
-    side = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
-    if (side && side->size >= 10) {
-        AV_WL32(side->data, 0);
-        AV_WL32(side->data + 4, s->drain_samples ? 0 : FFMIN(s->manual_discard, frame->nb_samples));
-    }
-
-    *got_frame_ptr = 1;
     return 0;
 }
 
@@ -6963,8 +7033,11 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 {
     AC4DecodeContext *s = avctx->priv_data;
     GetBitContext *gb = &s->gbc;
+    const int fs_index = s->fs_index, frame_rate_index = s->frame_rate_index;
+    const int frame_len_base_idx = s->frame_len_base_idx, pcm_delay = s->pcm_delay;
     int ret, index, offset, size, lost, iframe, start_offset = 0;
     int end = avpkt->size, consumed = avpkt->size;
+    int64_t pts;
     const SubstreamInfo *ssinfo;
     PresentationInfo *p;
     AVFrameSideData *side;
@@ -7008,11 +7081,18 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     skip_bits_long(gb, start_offset * 8);
 
     ret = ac4_toc(s);
-    if (ret < 0)
+    if (ret >= 0)
+        ret = select_presentation(s, &p);
+    if (ret < 0) {
+        /* concealment and the drain go on at the rate of the frames before */
+        if (s->have_iframe)
+            set_frame_rate(s, fs_index, frame_rate_index);
         goto skip;
-    ret = select_presentation(s, &p);
-    if (ret < 0)
-        goto skip;
+    }
+    /* what is delayed or overlapped is at another rate; 44.1 and 48 kHz can share a frame length */
+    if (s->fs_index != fs_index || s->frame_len_base_idx != frame_len_base_idx ||
+        s->pcm_delay != pcm_delay)
+        reset_substream(s);
 
     lost = s->have_iframe ? lost_frames(s) : 0;
     if (s->iframe_global && !s->sequence_counter)
@@ -7068,6 +7148,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     }
 
     for (int i = 0; i < lost; i++) {
+        skip_lost_output(avctx, lost_frame_samples(s, (s->sequence_counter_prev + i) % 1020 + 1));
         if (s->rs_out5 && i == lost - 1) {
             /* the sample rate converter goes on from the end of the concealed frames */
             const SubstreamInfo prev = {
@@ -7124,6 +7205,8 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     if (frame->pts != AV_NOPTS_VALUE && avctx->pkt_timebase.num)
         frame->pts -= av_rescale_q(decoder_latency(s), (AVRational){ 1, avctx->sample_rate },
                                    avctx->pkt_timebase);
+    else if (s->have_iframe)
+        frame->pts = s->next_pts;   // such as the sync frames after the first one of a packet
     for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
         pcm[ch] = s->rs_out5 ? s->rs_in[ch] + RS_TAPS : (float *)frame->extended_data[ch];
 
@@ -7201,29 +7284,27 @@ end:
             avctx->internal->skip_samples = s->drain_samples;
         s->skip_latency = 0;
     }
-    /* the padding of the packet comes out after the latency of the decoder, in this frame, the
-     * next ones or the drain, so it's left out here and not by the caller from this frame */
+    /* the padding at the end of the packet comes out after the latency of the decoder, in this
+     * frame, the next ones or the drain, so it's left out here and not by the caller from this
+     * frame; a packet of several sync frames has it after the last one */
     if (side && side->size >= 10) {
-        add_cut(s, frame->nb_samples, AV_RL32(side->data + 4));
+        if (consumed == avpkt->size)
+            add_cut(s, frame->nb_samples, AV_RL32(side->data + 4));
         AV_WL32(side->data + 4, 0);
     }
+    pts = frame->pts;
+    s->next_pts = pts == AV_NOPTS_VALUE || !avctx->pkt_timebase.num ? AV_NOPTS_VALUE :
+                  pts + av_rescale_q(frame->nb_samples, (AVRational){ 1, avctx->sample_rate },
+                                     avctx->pkt_timebase);
     if (s->nb_cuts) {
-        const int n = frame->nb_samples;
         const int skip = side && side->size >= 10 && AV_RL32(side->data) ?
                          AV_RL32(side->data) : avctx->internal->skip_samples;
 
-        apply_cuts(s, frame, skip, avctx->flags2 & AV_CODEC_FLAG2_SKIP_MANUAL);
-        if (frame->nb_samples != n && avctx->pkt_timebase.num)
-            frame->duration = av_rescale_q(frame->nb_samples, (AVRational){ 1, avctx->sample_rate },
-                                           avctx->pkt_timebase);
+        if ((ret = apply_cuts(avctx, frame, skip)) < 0)
+            goto fail;
     }
-    /* FFmpeg 9.1 doesn't derive the duration of decoded audio frames itself */
-    if (avctx->pkt_timebase.num)
-        frame->duration = av_rescale_q(frame->nb_samples, (AVRational){ 1, avctx->sample_rate },
-                                       avctx->pkt_timebase);
-    s->next_pts = frame->pts == AV_NOPTS_VALUE || !avctx->pkt_timebase.num ? AV_NOPTS_VALUE :
-                  frame->pts + av_rescale_q(frame->nb_samples, (AVRational){ 1, avctx->sample_rate },
-                                            avctx->pkt_timebase);
+    /* each frame of a packet of several sync frames has its own */
+    set_duration(avctx, frame);
     s->have_iframe = 1;
     if (!frame->nb_samples) {
         av_frame_unref(frame);

@@ -330,9 +330,12 @@ output leaves out the latency of the decoder at the start, and gives those
 samples at the end of the stream, so that it lines up with the timestamps.
 Skips and discard padding of the container apply on top of that; the padding
 of a packet is left out where the latency puts the end of its audio, also in
-the middle of the stream. With @code{-flags2 +skip_manual}, only the padding
-that falls at the end of the stream is exported, on the last frame. Up
-to four lost frames are concealed. After a longer gap or a seek, output starts
+the middle of the stream. A frame that loses samples at its start keeps the
+timestamp of its first remaining sample; when padding falls inside a frame, the
+samples after it are joined to those before. With @code{-flags2 +skip_manual},
+padding at the start or end of a frame is exported as its skip or padding, and
+padding inside a frame stays in the output. Up to four lost frames are
+concealed. After a longer gap or a seek, output starts
 again at the next I-frame without filling the gap, and as at the start, without
 the latency of the decoder; the end of the audio before the gap is lost.
 

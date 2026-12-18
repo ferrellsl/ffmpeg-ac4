@@ -13,15 +13,14 @@ FFmpeg's own README is [README-FFmpeg.md](README-FFmpeg.md).
 
 This branch carries the decoder from FFmpeg pull request
 [#26821](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26821), as of its
-eleventh revision (December 17, 2026), on FFmpeg 9.1. The exact code under
+twelfth revision (December 18, 2026), on FFmpeg 9.1. The exact code under
 review, on FFmpeg master, is the
 [ac4-upstream](https://github.com/ferrellsl/ffmpeg-ac4/tree/ac4-upstream)
 branch. The whole change against FFmpeg 9.1, without the README files:
 
     git diff 76353be HEAD -- libavcodec doc tests
 
-The one difference from the pull request: FFmpeg 9.1 doesn't fill in the
-duration of decoded audio frames itself, so the decoder here does.
+The decoder is the same as in the pull request, file for file.
 
 ## What it decodes
 
