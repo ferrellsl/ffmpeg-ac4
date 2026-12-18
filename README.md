@@ -11,51 +11,55 @@ FFmpeg's own README is [README-FFmpeg.md](README-FFmpeg.md).
 
 ## The patch
 
-The second commit of this branch is the whole change: two new files and three
-one-line edits. It applies to FFmpeg 9.1 and 9.0.3, alone or after Kodi's own
-FFmpeg patches:
+This branch carries the decoder from FFmpeg pull request
+[#26821](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26821), as of its
+eleventh revision (December 17, 2026), on FFmpeg 9.1. The exact code under
+review, on FFmpeg master, is the
+[ac4-upstream](https://github.com/ferrellsl/ffmpeg-ac4/tree/ac4-upstream)
+branch. The whole change against FFmpeg 9.1, without the README files:
 
-    git diff ffmpeg-9.1~2 ffmpeg-9.1~1
+    git diff 76353be HEAD -- libavcodec doc tests
+
+The one difference from the pull request: FFmpeg 9.1 doesn't fill in the
+duration of decoded audio frames itself, so the decoder here does.
 
 ## What it decodes
 
-- Mono, stereo, 5.0 and 5.1, including parametric surrounds (A-CPL) and the
-  high-frequency extension (A-SPX), as ATSC 3.0 broadcasters send them.
-- 5.1.4 and 7.1.4 channel-based immersive audio, rendered to 5.1 by default.
-- Several presentations in one stream: the option `presentation` chooses one
-  (0 is the first).
+- Mono to 7.1.4: stereo, 5.1, 5.1.4 and 7.1.4 channel-based immersive audio,
+  including parametric surrounds (A-CPL) and the high-frequency extension
+  (A-SPX), as ATSC 3.0 broadcasters send them.
+- Immersive stereo (IMS), decoded as stereo.
+- Several presentations in one stream.
 
-**Output sample rate.** AC-4 runs at an internal frame length tied to the video
-frame rate. The decoder outputs that internal rate and leaves the resampling
-to the caller: **46034 Hz** for 29.97 fps (ATSC 3.0), 46080 Hz for 30 fps,
-51200 Hz for 25 fps. From the command line, add `-ar 48000`.
+**Output.** 48 kHz (or 44.1 kHz for streams coded at that rate). At frame rates
+where AC-4 runs at another internal rate, such as 29.97 fps (ATSC 3.0) and
+25 fps, the decoder resamples to 48 kHz itself; at 29.97 fps frames have 1601
+or 1602 samples. The latency of the decoder is left out at the start and
+given at the end of the stream, so the audio lines up with the timestamps.
+Up to four lost frames are concealed.
 
-**Not supported**, and rejected with an error: object audio (A-JOC), IMS,
-7.0/7.1 without height channels, 9.X.4, 22.2, the speech spectral frontend,
-and the immersive codec modes SCPL, ASPX_SCPL and ASPX_ACPL_1. Codec mode
-ASPX_ACPL_3 gives the front channels only.
+**Options.** `presentation` selects a presentation by its `presentation_id`
+(or by index if the stream has none; the default picks the first one that can
+be decoded). `downmix` set to `5.1` or `7.1` downmixes immersive audio; by
+default it is decoded with all its channels.
 
-Options: `presentation`, `aspx_5x` (A-SPX in 5.x, on by default),
-`immersive_output` (`5.1` by default, `7.1`, or `top` for all the decoded
-channels) and `companding` (codec mode ASPX_AJCC).
+**Not supported**, and rejected with an error: object audio (A-JOC), 7.x
+without height channels, A-CPL modes 1 and 3, the speech spectral frontend,
+presentations with separate dialogue, and frames split over several
+substreams or frames.
 
-## Since the FFmpeg 6.0.1 version
-
-- Counts and positions read from the stream are checked before they are used.
-  Damaged streams could crash the earlier versions.
-- A stereo pair that shares its A-SPX framing now shares all of it.
-- Slightly more accurate treble in 5.1: two arrays were too small for the
-  number of subbands that broadcasts use.
-- 7.0/7.1 and IMS streams, which were only partly parsed, are rejected instead
-  of played as noise.
+**MPEG-TS.** FFmpeg 9.1 has no AC-4 parser; FFmpeg master has one since
+October 2026. Streams whose PES packets hold whole AC-4 frames, as broadcasts
+normally send them, decode fine; streams that split frames across PES packets
+need the parser.
 
 ## How it was checked
 
+- The FFmpeg tests of the pull request (`make fate-ac4`), on FFmpeg 9.1 as
+  well as on master, and full decodes of all our test streams, which match
+  the pull request build.
 - Against Dolby's decode of the same program, from the AC-4 Online Delivery
-  Kit 1.5.
-- Against the FFmpeg 6.0.1 version, with Dolby's test streams and an ATSC 3.0
-  recording.
-- With GCC, Clang and Visual Studio 2022.
+  Kit 1.5, and against the E-AC-3 version of Dolby's Audio ID content.
 - By fuzzing, with AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Support
