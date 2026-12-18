@@ -1,0 +1,4 @@
+cf01b42d85c729498614240884379e89 *tests/data/fate/vsynth2-dv-50.dv
+14400000 tests/data/fate/vsynth2-dv-50.dv
+ac8fa753f86a1ad0422e7e1bc1334433 *tests/data/fate/vsynth2-dv-50.out.rawvideo
+stddev:    0.86 PSNR: 49.43 MAXDIFF:   17 bytes:  7603200/  7603200
