@@ -13,7 +13,7 @@ FFmpeg's own README is [README-FFmpeg.md](README-FFmpeg.md).
 
 This branch carries the decoder from FFmpeg pull request
 [#26821](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26821), as of its
-twelfth revision (December 18, 2026), on FFmpeg 9.1. The exact code under
+thirteenth revision (December 19, 2026), on FFmpeg 9.1. The exact code under
 review, on FFmpeg master, is the
 [ac4-upstream](https://github.com/ferrellsl/ffmpeg-ac4/tree/ac4-upstream)
 branch. The whole change against FFmpeg 9.1, without the README files:
