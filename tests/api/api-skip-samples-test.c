@@ -215,6 +215,168 @@ end:
     return ret < 0;
 }
 
+/* One independent 50 fps mono ASF frame with no coded spectral bands.
+ * The sequence counter occupies bits 2 through 11 of the raw frame. */
+static const uint8_t ac4_silent_frame[] = {
+    0x00, 0x15, 0xf4, 0x00, 0x00, 0x20, 0x80, 0x00, 0x06, 0x30, 0x19, 0x00,
+};
+
+/* The same audio twice, as two substreams, with presentation_id 1 for the first one. Bits 27 and 28
+ * hold presentation_id, and bits 46 and 47 the substream_index. */
+static const uint8_t ac4_two_substreams[] = {
+    0x00, 0x15, 0xf4, 0x28, 0x00, 0x04, 0x20, 0x0a, 0x01, 0x40, 0x00, 0x06,
+    0x30, 0x19, 0x00, 0x00, 0x06, 0x30, 0x19, 0x00,
+};
+
+static const struct {
+    const char *name;
+    int packets;            ///< frames sent
+    int sync_frames;        ///< send this many frames, from sync_start on, as sync frames of one packet
+    int lost;               ///< this frame is not sent
+    int no_pts;             ///< only the first packet has a timestamp
+    struct {
+        int packet;
+        unsigned skip, discard;
+        int flags;
+    } trim[2];
+    int sync_start;
+    int dependent_first;    ///< the first sync frame of the packet is not an I-frame
+    int splice_2997;        ///< a splice at 29.97 fps, with sequence counters 0 and 2
+    int move;               ///< use the other substream from this frame on, with
+    int new_id;             ///< this presentation_id
+} ac4_cases[] = {
+    /* Together, the two cuts cover one drain block. */
+    { "drain block",    20, 1, -1, 0, { { 17, 0, 285 }, { 18, 0, 960 } } },
+    /* The two trims overlap and together cover the first packet. */
+    { "overlap",         3, 1, -1, 0, { {  0, 800, 500 } } },
+    { "skip",           20, 1, -1, 0, { { 10, 1500, 0 } } },
+    { "discard flag",   20, 1, -1, 0, { { 10, 0, 0, AV_PKT_FLAG_DISCARD }, { 19, 0, 0, AV_PKT_FLAG_DISCARD } } },
+    { "sync frames",    20, 3, -1, 0, { {  5, 0, 2500 } }, .sync_start = 5 },
+    { "lost, no pts",   20, 1, 10, 1 },
+    /* The first 960 samples cannot be decoded. The skip extends 540 samples into the I-frame. */
+    { "dependent start", 4, 4, -1, 0, { {  0, 1500, 0 } }, .dependent_first = 1 },
+    /* Counters 0 and 2 give two 1601-sample frames. Drop the last sample. */
+    { "splice",          2, 2, -1, 0, { {  0, 0, 1 } }, .splice_2997 = 1 },
+    /* The presentation goes on in the other substream, or another one starts there. */
+    { "moved",          20, 1, -1, 0, .move = 10, .new_id = 1 },
+    { "other audio",    20, 1, -1, 0, .move = 10, .new_id = 2 },
+};
+
+/* Print what comes out as runs of samples with continuous timestamps. */
+static int ac4_trim(int idx)
+{
+    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_AC4);
+    AVCodecContext *ctx = avcodec_alloc_context3(codec);
+    AVPacket *pkt = av_packet_alloc();
+    AVFrame *frame = av_frame_alloc();
+    const int nb_packets = ac4_cases[idx].packets;
+    const uint8_t *raw_frame = ac4_cases[idx].move ? ac4_two_substreams : ac4_silent_frame;
+    const int size = ac4_cases[idx].move ? sizeof(ac4_two_substreams) : sizeof(ac4_silent_frame);
+    int64_t start = AV_NOPTS_VALUE, end = AV_NOPTS_VALUE;
+    int ret = AVERROR(ENOMEM);
+
+    if (!codec || !ctx || !pkt || !frame)
+        goto end;
+
+    ctx->pkt_timebase = (AVRational){ 1, 48000 };
+    ret = avcodec_open2(ctx, codec, NULL);
+    if (ret < 0)
+        goto end;
+
+    printf("AC-4 %s:", ac4_cases[idx].name);
+    for (int i = 0, nb; i <= nb_packets; i += nb) {
+        nb = i == ac4_cases[idx].sync_start ? ac4_cases[idx].sync_frames : 1;
+        if (i == ac4_cases[idx].lost)
+            continue;
+        if (i < nb_packets) {
+            const int header = nb > 1 ? 4 : 0;
+
+            ret = av_new_packet(pkt, nb * (header + size));
+            if (ret < 0)
+                goto end;
+            for (int k = 0; k < nb; k++) {
+                uint8_t *data = pkt->data + k * (header + size);
+
+                if (header) {
+                    AV_WB16(data, 0xAC40);
+                    AV_WB16(data + 2, size);
+                    data += header;
+                }
+                memcpy(data, raw_frame, size);
+                data[0] = (i + k + 1) >> 4;
+                data[1] = (((i + k + 1) & 15) << 4) | (raw_frame[1] & 15);
+                if (ac4_cases[idx].dependent_first && !k) {
+                    data[2] &= ~0x20;       // b_iframe_global
+                    data[5] &= ~0x20;       // b_audio_ndot
+                }
+                if (ac4_cases[idx].splice_2997) {
+                    data[1] = (k ? 0x20 : 0) | 4;   // sequence_counter and frame_rate_index 3
+                    data[9] = 0x20;                 // long_frame, no coded bands
+                    data[10] = 0;
+                }
+                if (ac4_cases[idx].move && i >= ac4_cases[idx].move) {
+                    data[3]  = (data[3] & ~0x18) | ac4_cases[idx].new_id << 3;
+                    data[5] |= 1;           // substream_index
+                }
+            }
+            pkt->pts = i && ac4_cases[idx].no_pts ? AV_NOPTS_VALUE : i * 960;
+
+            for (int k = 0; k < FF_ARRAY_ELEMS(ac4_cases[idx].trim); k++) {
+                const unsigned skip    = ac4_cases[idx].trim[k].skip;
+                const unsigned discard = ac4_cases[idx].trim[k].discard;
+                uint8_t *side;
+
+                if (i != ac4_cases[idx].trim[k].packet)
+                    continue;
+                pkt->flags |= ac4_cases[idx].trim[k].flags;
+                if (!skip && !discard)
+                    continue;
+                side = av_packet_new_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, 10);
+                if (!side) {
+                    ret = AVERROR(ENOMEM);
+                    goto end;
+                }
+                AV_WL32(side, skip);
+                AV_WL32(side + 4, discard);
+                AV_WL16(side + 8, 0);
+            }
+        }
+
+        ret = avcodec_send_packet(ctx, i < nb_packets ? pkt : NULL);
+        av_packet_unref(pkt);
+        if (ret < 0)
+            goto end;
+
+        while ((ret = avcodec_receive_frame(ctx, frame)) >= 0) {
+            if (frame->pts == AV_NOPTS_VALUE) {
+                printf(" NOPTS+%d", frame->nb_samples);
+                av_frame_unref(frame);
+                continue;
+            }
+            if (frame->pts != end) {
+                if (end != AV_NOPTS_VALUE)
+                    printf(" %"PRId64"-%"PRId64, start, end);
+                start = frame->pts;
+            }
+            end = frame->pts + frame->nb_samples;
+            av_frame_unref(frame);
+        }
+        if (ret != (i < nb_packets ? AVERROR(EAGAIN) : AVERROR_EOF))
+            goto end;
+    }
+
+    if (end != AV_NOPTS_VALUE)
+        printf(" %"PRId64"-%"PRId64, start, end);
+    printf("\n");
+    ret = 0;
+
+end:
+    av_frame_free(&frame);
+    av_packet_free(&pkt);
+    avcodec_free_context(&ctx);
+    return ret;
+}
+
 int main(int argc, char **argv)
 {
     static const uint32_t cases[][2] = {
@@ -226,6 +388,13 @@ int main(int argc, char **argv)
         { 300,  800 },
         { 300, 1100 },
     };
+
+    if (argc > 1 && !strcmp(argv[1], "ac4")) {
+        for (int i = 0; i < FF_ARRAY_ELEMS(ac4_cases); i++)
+            if (ac4_trim(i) < 0)
+                return 1;
+        return 0;
+    }
 
     if (argc > 1 && (!strcmp(argv[1], "ilbc") || !strcmp(argv[1], "libilbc"))) {
         const AVCodec *codec = avcodec_find_decoder_by_name(argv[1]);

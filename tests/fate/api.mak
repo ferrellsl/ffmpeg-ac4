@@ -20,6 +20,10 @@ fate-api-flac: $(APITESTSDIR)/api-flac-test$(EXESUF)
 fate-api-flac: CMD = run $(APITESTSDIR)/api-flac-test$(EXESUF)
 fate-api-flac: CMP = null
 
+FATE_API-$(CONFIG_AC4_DECODER) += fate-api-ac4-drain
+fate-api-ac4-drain: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
+fate-api-ac4-drain: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) ac4
+
 FATE_API-$(CONFIG_PCM_S16LE_DECODER) += fate-api-skip-samples
 fate-api-skip-samples: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
 fate-api-skip-samples: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
