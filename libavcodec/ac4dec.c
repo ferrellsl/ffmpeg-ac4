@@ -392,6 +392,11 @@ typedef struct AC4DecodeContext {
     int             back_channels_present;
     int             top_channels_present;
     int             substream_index;
+    /* the presentations of the last frame that can be decoded, with the substream of their audio */
+    struct {
+        int id, substream_index;
+    } last_presentation[8];
+    int             nb_last_presentations;
     AVChannelLayout downmix_layout;          ///< requested downmix of immersive streams
     int             immersive_output;        ///< IMMERSIVE_OUT_*
 
@@ -420,6 +425,11 @@ typedef struct AC4DecodeContext {
     int64_t         anchor_pts;
     int64_t         anchor_samples;
     const uint8_t  *next_sync_frame;        ///< in the packet, after the one decoded last
+    int64_t         packet_pts;             ///< timestamp of the packet
+    int64_t         packet_samples;         ///< from the start of the packet to the current frame
+    int             packet_phase;           ///< like rs_phase, also for frames that aren't decoded
+    int             packet_counter;         ///< sequence counter of the frame before in the packet, or 0
+    int             packet_scheduled;       ///< the cuts of the packet are in cut
     int             num_qmf_timeslots;
     int             num_aspx_timeslots;
     int             num_ts_in_ats;
@@ -429,6 +439,7 @@ typedef struct AC4DecodeContext {
     int             control_pos;
     int             iframe_global;
     int             have_iframe;            ///< the state is that of the previous frame
+    int             left_out;               ///< frames after it needed an I-frame and weren't decoded
     int             unsupported;            ///< the last I-frame uses something not implemented
     int             nb_presentations;
     int             payload_base;
@@ -440,18 +451,6 @@ typedef struct AC4DecodeContext {
     DECLARE_ALIGNED(32, float, winl)[2048];
     DECLARE_ALIGNED(32, float, winr)[2048];
 
-    av_tx_fn           tx_fn[8][5];
-    AVTXContext       *tx_ctx[8][5];
-
-    DECLARE_ALIGNED(32, float, kbd_window)[8][5][2048];
-
-    float              quant_lut[8192];
-
-    DECLARE_ALIGNED(32, float, cos_atab)[64][128];
-    DECLARE_ALIGNED(32, float, sin_atab)[64][128];
-    DECLARE_ALIGNED(32, float, cos_stab)[128][64];
-    DECLARE_ALIGNED(32, float, sin_stab)[128][64];
-
     PresentationInfo   pinfo[8];
     SubstreamGroupInfo ssgroup[8];
     Substream          substream;
@@ -462,6 +461,18 @@ typedef struct AC4DecodeContext {
     /* the last RS_TAPS samples, then a frame, and a sample that the filter reads with weight 0
      * when an output sample falls on the last of the frame */
     DECLARE_ALIGNED(32, float, rs_in)[12][RS_TAPS + 2048 + 1];
+
+    /* set at init only: ac4_decode_frame() doesn't save what follows */
+    DECLARE_ALIGNED(32, float, kbd_window)[8][5][2048];
+    av_tx_fn           tx_fn[8][5];
+    AVTXContext       *tx_ctx[8][5];
+
+    float              quant_lut[8192];
+
+    DECLARE_ALIGNED(32, float, cos_atab)[64][128];
+    DECLARE_ALIGNED(32, float, sin_atab)[64][128];
+    DECLARE_ALIGNED(32, float, cos_stab)[128][64];
+    DECLARE_ALIGNED(32, float, sin_stab)[128][64];
 } AC4DecodeContext;
 
 enum ImmersiveCodecMode {
@@ -870,13 +881,13 @@ static int variable_bits(GetBitContext *gb, int bits)
 
 /* The number of frames missing before this one, or -1 if it is not known. The counter runs from 1 to
  * 1020; after a 0, which marks a splice, any value is valid. */
-static int lost_frames(const AC4DecodeContext *s)
+static int lost_frames(int counter_prev, int counter)
 {
-    if (!s->sequence_counter_prev)
+    if (!counter_prev)
         return 0;
-    if (!s->sequence_counter || s->sequence_counter == s->sequence_counter_prev)
+    if (!counter || counter == counter_prev)
         return -1;
-    return (s->sequence_counter - s->sequence_counter_prev + 1019) % 1020;
+    return (counter - counter_prev + 1019) % 1020;
 }
 
 static int frame_rate_multiply_info(AC4DecodeContext *s, PresentationInfo *p)
@@ -1475,6 +1486,7 @@ static void reset_substream(AC4DecodeContext *s)
     ss->ajcc_core_mode_prev = -1;
     s->control_pos = 0;
     s->have_iframe = 0;
+    s->left_out = 0;
     memset(s->rs_in, 0, sizeof(s->rs_in));
     s->rs_phase = -1;
     /* the output starts again with the latency of the decoder; what was still in it is lost */
@@ -6715,6 +6727,43 @@ static int find_presentation(const AC4DecodeContext *s, int id)
     return -1;
 }
 
+/* Whether the audio of the presentation goes on from the last frame. Its substream_index only locates
+ * it in this frame, and can change; the presentation_id tells which of the last presentations it is. */
+static int same_audio(const AC4DecodeContext *s, const PresentationInfo *p)
+{
+    const int id = p->presentation_id;
+    int nb = 0, nb_last = 0, last = -1;
+
+    if (id < 0 && s->nb_presentations == 1 &&
+        s->nb_last_presentations == 1 && s->last_presentation[0].id < 0)
+        return 1;       // the only one, then and now
+    for (int i = 0; i < s->nb_presentations; i++)
+        nb += s->pinfo[i].enable_presentation && s->pinfo[i].presentation_id == id;
+    for (int i = 0; i < s->nb_last_presentations; i++) {
+        if (s->last_presentation[i].id == id) {
+            last = s->last_presentation[i].substream_index;
+            nb_last++;
+        }
+    }
+    if (id < 0 || nb != 1 || nb_last != 1)
+        last = presentation_substream(s, p)->substream_index;
+    return last == s->substream_index;
+}
+
+static void store_presentations(AC4DecodeContext *s)
+{
+    s->nb_last_presentations = 0;
+    for (int i = 0; i < s->nb_presentations; i++) {
+        const PresentationInfo *p = &s->pinfo[i];
+
+        if (!p->enable_presentation || !presentation_supported(s, p))
+            continue;
+        s->last_presentation[s->nb_last_presentations].id = p->presentation_id;
+        s->last_presentation[s->nb_last_presentations++].substream_index =
+            presentation_substream(s, p)->substream_index;
+    }
+}
+
 /* The presentation with the requested presentation_id, or the first one that can be decoded if
  * none was requested. Presentations are found again by their presentation_id, as their order and
  * number can change (TS 103 190-2 4.8.2); only a table of contents without any is indexed. */
@@ -6794,14 +6843,28 @@ static int output_samples(const AC4DecodeContext *s, int phase)
     return (phase + 1) * s->rs_out5 / 5 - phase * s->rs_out5 / 5;
 }
 
+/* The same for a frame rate, also before the decoder is set up for it */
+static int frame_samples(int frame_rate_index, int phase)
+{
+    const AVRational ratio = resampling_ratios[frame_rate_index];
+    const int out5 = av_rescale(5 * frame_len_base_48khz[frame_rate_index], ratio.num, ratio.den);
+
+    return (phase + 1) * out5 / 5 - phase * out5 / 5;
+}
+
 /* The phase t of the resampler in a sequence of five frames, locked to the sequence counter
- * (TS 103 190-2 5.11), and the number of samples it outputs for this frame. */
+ * (TS 103 190-2 5.11), from that of the frame before, or -1 */
+static int next_phase(int sequence_counter, int phase)
+{
+    if (sequence_counter)
+        return sequence_counter % 5;
+    return phase < 0 ? 0 : (phase + 1) % 5;
+}
+
+/* Sets the phase for this frame, and returns the number of samples output for it. */
 static int resampler_samples(AC4DecodeContext *s)
 {
-    if (s->sequence_counter)
-        s->rs_phase = s->sequence_counter % 5;
-    else
-        s->rs_phase = s->rs_phase < 0 ? 0 : (s->rs_phase + 1) % 5;
+    s->rs_phase = next_phase(s->sequence_counter, s->rs_phase);
     return output_samples(s, s->rs_phase);
 }
 
@@ -7023,32 +7086,67 @@ static int find_sync_frame(const uint8_t *data, int size, int *start)
     return frame_size > size ? AVERROR_INVALIDDATA : frame_size;
 }
 
-/* Schedule what to leave out of the output of a packet, before the output of its first frame. It
- * starts with the samples from before the packet, as many as the latency of the decoder. */
-static void schedule_cuts(AC4DecodeContext *s, const AVPacket *avpkt, int first)
+/* The samples of the frames missing between two of a packet, which the decoder conceals */
+static int gap_samples(int counter_prev, int counter, int iframe_global, int frame_rate_index)
+{
+    const int lost = !counter && iframe_global ? 0 : lost_frames(counter_prev, counter);
+    int samples = 0;
+
+    if (lost <= MAX_CONCEALED_FRAMES)
+        for (int i = 0; i < lost; i++)
+            samples += frame_samples(frame_rate_index, ((counter_prev + i) % 1020 + 1) % 5);
+    return samples;
+}
+
+/* The samples output for the sync frames in data, which follow the current frame in its packet */
+static int64_t following_samples(const AC4DecodeContext *s, const uint8_t *data, int size)
+{
+    int counter_prev = s->sequence_counter, phase = s->rs_phase, start, ret;
+    int64_t samples = 0;
+
+    while ((ret = find_sync_frame(data, size, &start)) > 0) {
+        GetBitContext gb;
+        int counter, frame_rate_index;
+
+        if (init_get_bits8(&gb, data + start, ret - start) < 0 || ret - start < 8)
+            break;
+        if (get_bits(&gb, 2) == 3)
+            variable_bits(&gb, 2);
+        counter = get_bits(&gb, 10);
+        if (get_bits1(&gb) && get_bits(&gb, 3))
+            skip_bits(&gb, 2);
+        skip_bits1(&gb);        // fs_index
+        frame_rate_index = get_bits(&gb, 4);
+        if (!frame_len_base_48khz[frame_rate_index])
+            break;
+
+        phase    = next_phase(counter, phase);
+        samples += gap_samples(counter_prev, counter, get_bits1(&gb), frame_rate_index) +
+                   frame_samples(frame_rate_index, phase);
+        counter_prev = counter;
+        data += ret;
+        size -= ret;
+    }
+    return samples;
+}
+
+/* Schedule what to leave out of the output of a packet, before the output of the current frame, the
+ * first one decoded or the first after a restart; it is followed by others from consumed on. The
+ * output starts with the samples from before that frame, as many as the latency of the decoder. */
+static void schedule_cuts(AC4DecodeContext *s, const AVPacket *avpkt, int nb_samples, int consumed)
 {
     const int64_t latency = decoder_latency(s);
+    const int64_t total = nb_samples + following_samples(s, avpkt->data + consumed,
+                                                         avpkt->size - consumed);
     const uint8_t *side;
-    int64_t skip = 0, padding = 0, total = 0;
-    int skip_reason = 0, padding_reason = 0, pos = 0, ret, start;
+    int64_t skip = 0, padding = 0;
+    int skip_reason = 0, padding_reason = 0;
     size_t size;
-
-    /* all the sync frames of the packet that follow are its audio */
-    for (int phase = s->rs_phase; pos < avpkt->size; phase = (phase + 1) % 5) {
-        if ((ret = find_sync_frame(avpkt->data + pos, avpkt->size - pos, &start)) <= 0 && pos)
-            break;
-        total += output_samples(s, phase);
-        if (ret <= 0)
-            break;
-        pos += ret;
-    }
 
     side = av_packet_get_side_data(avpkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
     if (side && size >= 10) {
-        if (first) {
-            skip        = AV_RL32(side);
-            skip_reason = side[8];
-        }
+        skip           = FFMAX(AV_RL32(side) - s->packet_samples, 0);
+        skip_reason    = side[8];
         padding        = AV_RL32(side + 4);
         padding_reason = side[9];
     }
@@ -7067,6 +7165,7 @@ static void schedule_cuts(AC4DecodeContext *s, const AVPacket *avpkt, int first)
         add_cut(s, latency, latency + total, 0, 0);
     if (padding)
         add_cut(s, latency + total - padding, latency + total, 0, padding_reason);
+    s->packet_scheduled = 1;
 }
 
 /* A lost frame has no output. What would have been left out of it is left out with it, and the
@@ -7140,8 +7239,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     const int frame_len_base_idx = s->frame_len_base_idx, pcm_delay = s->pcm_delay;
     const int selected_id = s->selected_id, sample_rate = avctx->sample_rate;
     const uint64_t layout = avctx->ch_layout.u.mask;
-    const int first = avpkt->data != s->next_sync_frame;
-    int ret, index, offset, size, lost, iframe, restart, start_offset;
+    int ret, index, offset, size, lost, iframe, restart, start_offset, nb_samples;
     int rs_phase, rs_out5;
     float rs_cutoff;
     int end = avpkt->size, consumed = avpkt->size;
@@ -7152,6 +7250,13 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 
     if (!avpkt->size)
         return drain_frame(avctx, frame, got_frame_ptr);
+    if (avpkt->data != s->next_sync_frame) {
+        s->packet_pts       = avpkt->pts;
+        s->packet_samples   = 0;
+        s->packet_phase     = s->rs_phase;
+        s->packet_counter   = 0;
+        s->packet_scheduled = 0;
+    }
     s->next_sync_frame = NULL;
     if (avpkt->size < 8) {
         av_log(s->avctx, AV_LOG_ERROR, "invalid packet size: %d\n", avpkt->size);
@@ -7187,19 +7292,23 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         ret = select_presentation(s, &p);
     if (ret < 0)
         goto skip;
+    s->packet_samples += gap_samples(s->packet_counter, s->sequence_counter, s->iframe_global,
+                                     s->frame_rate_index);
+    s->packet_phase    = next_phase(s->sequence_counter, s->packet_phase);
+    s->packet_counter  = s->sequence_counter;
 
     ssinfo = presentation_substream(s, p);
     iframe = ssinfo->iframe[0];     // set without iframe_global if only this substream starts here
     /* what is delayed or overlapped is at another rate (44.1 and 48 kHz can share a frame length),
-     * or belongs to another substream or other channels */
+     * or belongs to other audio or other channels */
     restart = s->fs_index != fs_index || s->frame_len_base_idx != frame_len_base_idx ||
               s->pcm_delay != pcm_delay ||
-              ssinfo->substream_index != s->substream_index ||
+              !same_audio(s, p) ||
               ssinfo->channel_mode != s->channel_mode ||
               ssinfo->back_channels_present != s->back_channels_present ||
               ssinfo->top_channels_present  != s->top_channels_present;
-    lost = s->have_iframe && !restart ? lost_frames(s) : 0;
-    if (s->iframe_global && !s->sequence_counter)
+    lost = s->have_iframe && !restart ? lost_frames(s->sequence_counter_prev, s->sequence_counter) : 0;
+    if (s->iframe_global && !s->sequence_counter && !s->left_out)
         lost = 0;                   // a splice prepared for seamless output (TS 103 190-1 4.3.3.2.2)
     if (lost < 0 || lost > MAX_CONCEALED_FRAMES)
         restart = 1;
@@ -7237,7 +7346,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         lost = 0;
         if (s->have_iframe) {
             /* go back to the state of the frame before if this one turns out to be damaged */
-            saved = av_memdup(s, sizeof(*s));
+            saved = av_memdup(s, offsetof(AC4DecodeContext, kbd_window));
             if (!saved) {
                 ret = AVERROR(ENOMEM);
                 goto skip;
@@ -7250,7 +7359,6 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         s->channel_mode = -1;
         if ((ret = alloc_channels(&s->substream, ssinfo->channel_mode)) < 0)
             goto fail;
-        s->substream_index = ssinfo->substream_index;
         s->channel_mode = ssinfo->channel_mode;
         s->back_channels_present = ssinfo->back_channels_present;
         s->top_channels_present  = ssinfo->top_channels_present;
@@ -7310,11 +7418,11 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
             resampler_init(s, rs_cutoff);
         goto reject;
     }
-    /* what the decoder outputs for a frame started as long before it as its latency; the sync
-     * frames after the first one of a packet have no timestamp */
-    if (frame->pts != AV_NOPTS_VALUE) {
-        s->anchor_pts     = frame->pts;
-        s->anchor_samples = -decoder_latency(s);
+    /* what the decoder outputs for a frame started as long before it as its latency; the timestamp
+     * is that of the first sync frame of the packet, which may not have been decoded */
+    if (s->packet_pts != AV_NOPTS_VALUE && (!s->packet_scheduled || s->skip_latency)) {
+        s->anchor_pts     = s->packet_pts;
+        s->anchor_samples = s->packet_samples - decoder_latency(s);
     }
     for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
         pcm[ch] = s->rs_out5 ? s->rs_in[ch] + RS_TAPS : (float *)frame->extended_data[ch];
@@ -7381,10 +7489,15 @@ end:
     if (s->rs_out5)
         for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
             resample(s, s->rs_in[ch], (float *)frame->extended_data[ch], frame->nb_samples);
-    if (first || s->skip_latency)
-        schedule_cuts(s, avpkt, first);
+    nb_samples = frame->nb_samples;
+    if (!s->packet_scheduled || s->skip_latency)
+        schedule_cuts(s, avpkt, nb_samples, consumed);
     finish_output(avctx, frame);
+    s->packet_samples += nb_samples;
     s->have_iframe = 1;
+    s->left_out = 0;
+    s->substream_index = ssinfo->substream_index;
+    store_presentations(s);
     if (saved) {
         free_channels(&saved->substream);
         av_freep(&saved);
@@ -7417,7 +7530,7 @@ fail:
         const int unsupported = s->unsupported;
 
         free_channels(&s->substream);
-        memcpy(s, saved, sizeof(*s));
+        memcpy(s, saved, offsetof(AC4DecodeContext, kbd_window));
         av_free(saved);
         s->unsupported = unsupported;
         avctx->sample_rate = sample_rate;
@@ -7427,6 +7540,10 @@ fail:
         reset_substream(s);
     }
 skip:
+    if (ret >= 0) {
+        s->packet_samples += frame_samples(s->frame_rate_index, s->packet_phase);
+        s->left_out = 1;
+    }
     /* the state is still that of the previous frame, so the next one will find this one missing,
      * and concealment and the drain go on at its rate */
     if (s->have_iframe) {
