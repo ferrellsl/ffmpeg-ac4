@@ -1,0 +1,1706 @@
+# Contains the requirements added implicitly if CMD is video_filter.
+VIDEO_FILTER = $(call ALLYES, $(1:%=%_FILTER) $(2) FILE_PROTOCOL IMAGE2_DEMUXER PGMYUV_DECODER RAWVIDEO_ENCODER NUT_MUXER MD5_PROTOCOL)
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDECENCMUX, PERMS OWDENOISE TRIM SCALE, SMJPEG, MJPEG, RAWVIDEO, RAWVIDEO, PIPE_PROTOCOL) += fate-filter-owdenoise-sample
+fate-filter-owdenoise-sample: CMD = ffmpeg -auto_conversion_filters -idct simple -i $(TARGET_SAMPLES)/smjpeg/scenwin.mjpg -vf "trim=duration=0.5,perms=random,owdenoise=10:20:20:enable=not(between(t\,0.2\,1.2))" -an -f rawvideo -
+fate-filter-owdenoise-sample: REF = $(SAMPLES)/filter-reference/owdenoise-scenwin-jpeg.raw
+fate-filter-owdenoise-sample: CMP_TARGET = 1
+fate-filter-owdenoise-sample: FUZZ = 3539
+fate-filter-owdenoise-sample: CMP = oneoff
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, PERMS DELOGO, RM, RV30) += fate-filter-delogo
+fate-filter-delogo: CMD = framecrc -i $(TARGET_SAMPLES)/real/rv30.rm -vf perms=random,delogo=show=0:x=290:y=25:w=26:h=16 -an
+
+FATE_BWDIF-$(call FILTERDEMDEC, BWDIF, MPEGTS, MPEG2VIDEO) += fate-filter-bwdif-mode0 fate-filter-bwdif-mode1
+fate-filter-bwdif-mode0: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf bwdif=send_frame
+fate-filter-bwdif-mode1: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 59 -vf bwdif=send_field
+
+FATE_BWDIF-$(call FILTERDEMDEC, BWDIF SCALE, MPEGTS, MPEG2VIDEO) += fate-filter-bwdif10
+fate-filter-bwdif10: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -flags bitexact -pix_fmt yuv420p10le -frames:v 30 -vf scale,format=yuv420p10,bwdif=0,scale
+
+FATE_FILTER_SAMPLES-yes += $(FATE_BWDIF-yes)
+
+FATE_FEEDBACK-$(call FILTERDEMDEC, FEEDBACK YADIF, MPEGTS, MPEG2VIDEO) += fate-filter-feedback-yadif
+fate-filter-feedback-yadif: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf "[in][yadifin]feedback=x=0:y=0:w=100:h=100[out][yadifout];[yadifout]yadif[yadifin]"
+
+FATE_FILTER_SAMPLES-yes += $(FATE_FEEDBACK-yes)
+
+FATE_YADIF-$(call FILTERDEMDEC, YADIF, MPEGTS, MPEG2VIDEO) += fate-filter-yadif-mode0 fate-filter-yadif-mode1
+fate-filter-yadif-mode0: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf yadif=0
+fate-filter-yadif-mode1: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 59 -vf yadif=1
+
+FATE_YADIF-$(call FILTERDEMDEC, YADIF SCALE, MPEGTS, MPEG2VIDEO) += fate-filter-yadif10 fate-filter-yadif16
+fate-filter-yadif10: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -flags bitexact -pix_fmt yuv420p10le -frames:v 30 -vf scale,format=yuv420p10,yadif=0,scale
+fate-filter-yadif16: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -flags bitexact -pix_fmt yuv420p16le -frames:v 30 -vf scale,format=yuv420p16,yadif=0,scale
+
+FATE_FILTER_SAMPLES-yes += $(FATE_YADIF-yes)
+
+FATE_W3FDIF += fate-filter-w3fdif-simple
+fate-filter-w3fdif-simple: CMD = framecrc -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf w3fdif=0
+
+FATE_W3FDIF += fate-filter-w3fdif-complex
+fate-filter-w3fdif-complex: CMD = framecrc -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf w3fdif=1
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, W3FDIF, MPEGTS, MPEG2VIDEO) += $(FATE_W3FDIF)
+
+FATE_MCDEINT += fate-filter-mcdeint-fast
+fate-filter-mcdeint-fast: CMD = framecrc -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf mcdeint=fast
+
+FATE_MCDEINT += fate-filter-mcdeint-medium
+fate-filter-mcdeint-medium: CMD = framecrc -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf mcdeint=mode=medium
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, MCDEINT, MPEGTS, MPEG2VIDEO, SNOW_ENCODER) += $(FATE_MCDEINT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, MCDEINT TESTSRC, SNOW_ENCODER SCALE_FILTER) += fate-filter-mcdeint-slow-edge
+fate-filter-mcdeint-slow-edge: CMD = framecrc -auto_conversion_filters -flags bitexact -lavfi testsrc=s=5x32:r=25:d=1,mcdeint=mode=slow -frames:v 3
+
+FATE_FILTER-$(call FILTERFRAMECRC, MCDEINT TESTSRC, SNOW_ENCODER SCALE_FILTER) += fate-filter-mcdeint-slow
+fate-filter-mcdeint-slow: CMD = framecrc -auto_conversion_filters -flags bitexact -lavfi testsrc=s=128x2:r=25:d=1,mcdeint=mode=slow -frames:v 3
+
+# planes of 1 or 2 samples in width or height allow no wavelet step at all
+FATE_FILTER-$(call FILTERFRAMECRC, VAGUEDENOISER TESTSRC2 FORMAT) += fate-filter-vaguedenoiser-small-gray fate-filter-vaguedenoiser-small-yuv420p
+fate-filter-vaguedenoiser-small-gray: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x2:r=1:d=1,format=gray,vaguedenoiser -frames:v 1
+fate-filter-vaguedenoiser-small-yuv420p: CMD = framecrc -flags bitexact -lavfi testsrc2=s=4x4:r=1:d=1,format=yuv420p,vaguedenoiser -frames:v 1
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, CODECVIEW, RM, RV40) += fate-filter-codecview-mvs
+fate-filter-codecview-mvs: CMD = framecrc -flags2 +export_mvs -i $(TARGET_SAMPLES)/real/spygames-2MB.rmvb -vf codecview=mv=pf+bf+bb -frames:v 60 -an
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, SHOWPALETTE SCALE, FLIC, FLIC) += fate-filter-showpalette
+fate-filter-showpalette: CMD = framecrc -i $(TARGET_SAMPLES)/fli/fli-engines.fli -vf showpalette=3,scale -pix_fmt bgra
+
+FATE_FILTER_PALETTEGEN-$(call FILTERDEMDEC, SCALE PALETTEGEN, MATROSKA, H264) += fate-filter-palettegen-1 fate-filter-palettegen-2
+fate-filter-palettegen-1: CMD = framecrc -i $(TARGET_SAMPLES)/filter/anim.mkv -vf scale,palettegen,scale -pix_fmt bgra
+fate-filter-palettegen-2: CMD = framecrc -i $(TARGET_SAMPLES)/filter/anim.mkv -vf scale,palettegen=max_colors=128:reserve_transparent=0:stats_mode=diff,scale -pix_fmt bgra
+
+fate-filter-palettegen: $(FATE_FILTER_PALETTEGEN-yes)
+FATE_FILTER_SAMPLES-yes += $(FATE_FILTER_PALETTEGEN-yes)
+
+FATE_FILTER_PALETTEUSE += fate-filter-paletteuse-nodither
+fate-filter-paletteuse-nodither: CMD = framecrc -auto_conversion_filters -i $(TARGET_SAMPLES)/filter/anim.mkv -i $(TARGET_SAMPLES)/filter/anim-palette.png -lavfi paletteuse=none -pix_fmt bgra
+
+FATE_FILTER_PALETTEUSE += fate-filter-paletteuse-bayer
+fate-filter-paletteuse-bayer: CMD = framecrc -auto_conversion_filters -i $(TARGET_SAMPLES)/filter/anim.mkv -i $(TARGET_SAMPLES)/filter/anim-palette.png -lavfi paletteuse=bayer -pix_fmt bgra
+
+FATE_FILTER_PALETTEUSE += fate-filter-paletteuse-bayer0
+fate-filter-paletteuse-bayer0: CMD = framecrc -auto_conversion_filters -i $(TARGET_SAMPLES)/filter/anim.mkv -i $(TARGET_SAMPLES)/filter/anim-palette.png -lavfi paletteuse=bayer:bayer_scale=0 -pix_fmt bgra
+
+FATE_FILTER_PALETTEUSE += fate-filter-paletteuse-sierra2_4a
+fate-filter-paletteuse-sierra2_4a: CMD = framecrc -auto_conversion_filters -i $(TARGET_SAMPLES)/filter/anim.mkv -i $(TARGET_SAMPLES)/filter/anim-palette.png -lavfi paletteuse=sierra2_4a:diff_mode=rectangle -pix_fmt bgra
+
+FATE_FILTER_PALETTEUSE-$(call FILTERDEMDEC, PALETTEUSE SCALE, MATROSKA IMAGE2, H264 PNG) += $(FATE_FILTER_PALETTEUSE)
+
+fate-filter-paletteuse: $(FATE_FILTER_PALETTEUSE-yes)
+FATE_FILTER_SAMPLES-yes += $(FATE_FILTER_PALETTEUSE-yes)
+
+FATE_MORPHO_WIDE := $(addprefix fate-filter-morpho-, erode-0 erode-320 dilate-0 dilate-320)
+FATE_FILTER-$(call FILTERFRAMECRC, MORPHO TESTSRC2 COLOR FORMAT PAD) += $(FATE_MORPHO_WIDE)
+$(FATE_MORPHO_WIDE): CMD = framecrc -lavfi "testsrc2=s=64x48:r=1:d=1,format=gray[m];color=white:s=320x5:r=1:d=1,format=gray,pad=640:5:$(word 5, $(subst -, ,$(@)))[s];[m][s]morpho=mode=$(word 4, $(subst -, ,$(@)))"
+
+FATE_FILTER-$(call FILTERFRAMECRC, HYSTERESIS TESTSRC2 FORMAT SPLIT SCALE NEGATE) += fate-filter-hysteresis-yuv444p10
+fate-filter-hysteresis-yuv444p10: CMD = framecrc -lavfi "testsrc2=s=64x48:r=5:d=1,format=yuv444p10le,scale,format=yuv444p10,split[base][alt];[base][alt]hysteresis=planes=1:threshold=512,negate,scale" -pix_fmt yuv444p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, LIFE, LAVFI_INDEV) += fate-filter-lavd-life
+fate-filter-lavd-life: CMD = framecrc -f lavfi -i life=s=40x40:r=5:seed=42:mold=64:ratio=0.1:death_color=red:life_color=green -t 2
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC, LAVFI_INDEV) += fate-filter-lavd-testsrc
+fate-filter-lavd-testsrc: CMD = framecrc -f lavfi -i testsrc=r=7:n=2:d=10
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2) += $(addprefix fate-filter-testsrc2-, yuv420p yuv444p rgb24 rgba)
+fate-filter-testsrc2-%: CMD = framecrc -lavfi testsrc2=r=7:d=10 -pix_fmt $(word 4, $(subst -, ,$(@)))
+
+FATE_FILTER-$(call FILTERFRAMECRC, ALLRGB) += fate-filter-allrgb
+fate-filter-allrgb: CMD = framecrc -lavfi allrgb=rate=5:duration=1 -pix_fmt rgb24
+
+FATE_FILTER-$(call FILTERFRAMECRC, ALLYUV) += fate-filter-allyuv
+fate-filter-allyuv: CMD = framecrc -lavfi allyuv=rate=5:duration=1 -pix_fmt yuv444p
+
+FATE_FILTER-$(call FILTERFRAMECRC, PAL75BARS) += fate-filter-pal75bars
+fate-filter-pal75bars: CMD = framecrc -lavfi pal75bars=rate=5:duration=1 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, PAL100BARS) += fate-filter-pal100bars
+fate-filter-pal100bars: CMD = framecrc -lavfi pal100bars=rate=5:duration=1 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, RGBTESTSRC) += fate-filter-rgbtestsrc
+fate-filter-rgbtestsrc: CMD = framecrc -lavfi rgbtestsrc=rate=5:duration=1 -pix_fmt rgb24
+
+FATE_FILTER-$(call FILTERFRAMECRC, RGBTESTSRC) += fate-filter-rgbtestsrc-rgba
+fate-filter-rgbtestsrc-rgba: CMD = framecrc -lavfi rgbtestsrc=rate=5:duration=1 -pix_fmt rgba
+
+FATE_FILTER-$(call FILTERFRAMECRC, RGBTESTSRC) += fate-filter-rgbtestsrc-gbrp
+fate-filter-rgbtestsrc-gbrp: CMD = framecrc -lavfi rgbtestsrc=rate=5:duration=1 -pix_fmt gbrp
+
+FATE_FILTER-$(call FILTERFRAMECRC, RGBTESTSRC) += fate-filter-rgbtestsrc-gbrap
+fate-filter-rgbtestsrc-gbrap: CMD = framecrc -lavfi rgbtestsrc=rate=5:duration=1 -pix_fmt gbrap
+
+FATE_FILTER-$(call FILTERFRAMECRC, RGBTESTSRC SCALE) += fate-filter-rgbtestsrc-gbrp12
+fate-filter-rgbtestsrc-gbrp12: CMD = framecrc -lavfi rgbtestsrc=rate=5:duration=1,format=gbrp12,scale -pix_fmt gbrp12le
+
+FATE_FILTER-$(call FILTERFRAMECRC, RGBTESTSRC SCALE) += fate-filter-rgbtestsrc-gbrap12
+fate-filter-rgbtestsrc-gbrap12: CMD = framecrc -lavfi rgbtestsrc=rate=5:duration=1,format=gbrap12,scale -pix_fmt gbrap12le
+
+FATE_FILTER-$(call FILTERFRAMECRC, RGBTESTSRC) += fate-filter-rgbtestsrc-x2rgb10le
+fate-filter-rgbtestsrc-x2rgb10le: CMD = framecrc -lavfi rgbtestsrc=rate=5:duration=1 -pix_fmt x2rgb10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, SMPTEBARS) += fate-filter-smptebars
+fate-filter-smptebars: CMD = framecrc -lavfi smptebars=rate=5:duration=1 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, SMPTEHDBARS) += fate-filter-smptehdbars
+fate-filter-smptehdbars: CMD = framecrc -lavfi smptehdbars=rate=5:duration=1 -pix_fmt yuv444p
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC) += fate-filter-yuvtestsrc-yuv444p
+fate-filter-yuvtestsrc-yuv444p: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1 -pix_fmt yuv444p
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC) += fate-filter-yuvtestsrc-yuva444p
+fate-filter-yuvtestsrc-yuva444p: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1 -pix_fmt yuva444p
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC SCALE) += fate-filter-yuvtestsrc-yuv444p12
+fate-filter-yuvtestsrc-yuv444p12: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1,format=yuv444p12,scale -pix_fmt yuv444p12le
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC SCALE) += fate-filter-yuvtestsrc-yuva444p12
+fate-filter-yuvtestsrc-yuva444p12: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1,format=yuva444p12,scale -pix_fmt yuva444p12le
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC SCALE) += fate-filter-yuvtestsrc-nv24
+fate-filter-yuvtestsrc-nv24: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1 -pix_fmt nv24
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC SCALE) += fate-filter-yuvtestsrc-p410
+fate-filter-yuvtestsrc-p410: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1,format=p410,scale -pix_fmt p410le
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC) += fate-filter-yuvtestsrc-ayuv
+fate-filter-yuvtestsrc-ayuv: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1 -pix_fmt ayuv
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC SCALE) += fate-filter-yuvtestsrc-ayuv64
+fate-filter-yuvtestsrc-ayuv64: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1,format=ayuv64,scale -pix_fmt ayuv64le
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC) += fate-filter-yuvtestsrc-vuya
+fate-filter-yuvtestsrc-vuya: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1 -pix_fmt vuya
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC) += fate-filter-yuvtestsrc-vyu444
+fate-filter-yuvtestsrc-vyu444: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1 -pix_fmt vyu444
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC) += fate-filter-yuvtestsrc-v30xle
+fate-filter-yuvtestsrc-v30xle: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1 -pix_fmt v30xle
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC) += fate-filter-yuvtestsrc-xv30le
+fate-filter-yuvtestsrc-xv30le: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1 -pix_fmt xv30le
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC SCALE) += fate-filter-yuvtestsrc-xv36
+fate-filter-yuvtestsrc-xv36: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1,format=xv36,scale -pix_fmt xv36le
+
+FATE_FILTER-$(call FILTERFRAMECRC, YUVTESTSRC SCALE) += fate-filter-yuvtestsrc-xv48
+fate-filter-yuvtestsrc-xv48: CMD = framecrc -lavfi yuvtestsrc=rate=5:duration=1,format=xv48,scale -pix_fmt xv48le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC FORMAT CONCAT SCALE, LAVFI_INDEV FILE_PROTOCOL) += fate-filter-lavd-scalenorm
+fate-filter-lavd-scalenorm: tests/data/filtergraphs/scalenorm
+fate-filter-lavd-scalenorm: CMD = framecrc -f lavfi -graph_file $(TARGET_PATH)/tests/data/filtergraphs/scalenorm -i dummy
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT SCALE CROP) += fate-filter-scale-fast-bilinear-wide-edge
+fate-filter-scale-fast-bilinear-wide-edge: CMD = framecrc -flags bitexact -lavfi color=c=red:s=40000x1:r=1:d=1,format=yuv444p,scale=40032:1:flags=fast_bilinear,crop=1:1:40031:0 -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC GEQ FORMAT SCALE CROP) += fate-filter-scale-fast-bilinear-wide-wrap
+fate-filter-scale-fast-bilinear-wide-wrap: CMD = framecrc -flags bitexact -lavfi 'nullsrc=s=300000x1,geq=lum=X*255/W:cb=128:cr=128,format=gray,scale=300032:1:flags=fast_bilinear,crop=1:1:279000:0' -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FEEDBACK HFLIP, LAVFI_INDEV) += fate-filter-feedback-hflip
+fate-filter-feedback-hflip: CMD = framecrc -f lavfi -i testsrc2=d=1 -vf "[in][hflipin]feedback=x=0:y=0:w=100:h=100[out][hflipout];[hflipout]hflip[hflipin]"
+
+FATE_FILTER-$(call FILTERFRAMECRC, FRAMERATE TESTSRC2) += fate-filter-framerate-up fate-filter-framerate-down
+fate-filter-framerate-up: CMD = framecrc -lavfi testsrc2=r=2:d=10,framerate=fps=10 -t 1
+fate-filter-framerate-down: CMD = framecrc -lavfi testsrc2=r=2:d=10,framerate=fps=1 -t 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, FRAMERATE TESTSRC2 FORMAT SCALE) += fate-filter-framerate-12bit-up fate-filter-framerate-12bit-down
+fate-filter-framerate-12bit-up: CMD = framecrc -lavfi testsrc2=r=50:d=1,format=pix_fmts=yuv422p12le,scale,framerate=fps=60,scale -t 1 -pix_fmt yuv422p12le
+fate-filter-framerate-12bit-down: CMD = framecrc -lavfi testsrc2=r=60:d=1,format=pix_fmts=yuv422p12le,scale,framerate=fps=50,scale -t 1 -pix_fmt yuv422p12le
+
+FATE_FILTER-$(call FILTERFRAMECRC, MINTERPOLATE TESTSRC2) += fate-filter-minterpolate-up fate-filter-minterpolate-down
+fate-filter-minterpolate-up: CMD = framecrc -lavfi testsrc2=r=2:d=10,minterpolate=fps=10 -t 1
+fate-filter-minterpolate-down: CMD = framecrc -lavfi testsrc2=r=2:d=10,minterpolate=fps=1 -t 1
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_BOXBLUR_FILTER) += fate-filter-boxblur
+fate-filter-boxblur: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf boxblur=2:1
+
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, COLORCHANNELMIXER_FILTER SCALE_FILTER FORMAT_FILTER PERMS_FILTER) += fate-filter-colorchannelmixer
+fate-filter-colorchannelmixer: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,perms=random,colorchannelmixer=.31415927:.4:.31415927:0:.27182818:.8:.27182818:0:.2:.6:.2:0 -flags +bitexact -sws_flags +accurate_rnd+bitexact
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_DRAWBOX_FILTER) += fate-filter-drawbox
+fate-filter-drawbox: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf drawbox=224:24:88:72:red@0.5
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_FADE_FILTER) += fate-filter-fade
+fate-filter-fade: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf fade=in:5:15,fade=out:30:15
+
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, INTERLACE_FILTER SCALE_FILTER FIELDORDER_FILTER) += fate-filter-fieldorder
+fate-filter-fieldorder: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf interlace=tff,scale,fieldorder=bff -sws_flags +accurate_rnd+bitexact
+
+FPMODES = columns frameseq lines sbs tab
+FATE_FILTER_FRAMEPACK := $(addprefix fate-filter-framepack-, $(FPMODES))
+$(FATE_FILTER_FRAMEPACK): CMD = framecrc -c:v pgmyuv -i $(TARGET_PATH)/tests/vsynth1/%02d.pgm -c:v pgmyuv -i $(TARGET_PATH)/tests/vsynth1/%02d.pgm -filter_complex framepack=$(@:fate-filter-framepack-%=%) -frames 15
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_FRAMEPACK_FILTER) += $(FATE_FILTER_FRAMEPACK)
+fate-filter-framepack: $(FATE_FILTER_FRAMEPACK)
+
+FATE_FILTER_GAINMAP_SRC = testsrc2=s=64x48:r=1:d=1,scale,format=gbrpf32,split[b][a];[b]setparams=color_trc=iec61966-2-1:color_primaries=bt709[base];[a]setparams=color_trc=smpte2084:color_primaries=bt2020[alt];[base][alt]
+
+FATE_FILTER-$(call FILTERFRAMECRC, GAINMAP TESTSRC2 FORMAT SETPARAMS SPLIT, SCALE_FILTER) += fate-filter-gainmap fate-filter-gainmap-luma fate-filter-gainmap-maxrgb fate-filter-gainmap-fixed
+fate-filter-gainmap: CMD = framecrc -lavfi "$(FATE_FILTER_GAINMAP_SRC)gainmap,scale" -pix_fmt gbrp
+fate-filter-gainmap-luma: CMD = framecrc -lavfi "$(FATE_FILTER_GAINMAP_SRC)gainmap=mode=luma,scale" -pix_fmt gray
+fate-filter-gainmap-maxrgb: CMD = framecrc -lavfi "$(FATE_FILTER_GAINMAP_SRC)gainmap=mode=maxrgb,scale" -pix_fmt gray
+fate-filter-gainmap-fixed: CMD = framecrc -lavfi "$(FATE_FILTER_GAINMAP_SRC)gainmap=min=0:max=2.3:gamma=1:base_nits=203:alt_nits=1000,scale" -pix_fmt gbrp
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_GRADFUN_FILTER) += fate-filter-gradfun
+fate-filter-gradfun: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf gradfun
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_HQDN3D_FILTER) += fate-filter-hqdn3d
+fate-filter-hqdn3d: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf hqdn3d
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_INTERLACE_FILTER) += fate-filter-interlace
+fate-filter-interlace: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf interlace
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_INTERLACE_FILTER) += fate-filter-interlace-complex
+fate-filter-interlace-complex: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf interlace=lowpass=complex
+
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, NEGATE_FILTER PERMS_FILTER) += fate-filter-negate
+fate-filter-negate: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf perms=random,negate
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_HISTOGRAM_FILTER) += fate-filter-histogram-levels
+fate-filter-histogram-levels: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf histogram -flags +bitexact -sws_flags +accurate_rnd+bitexact
+
+# The first key is missing from the 25th frame on. The colors read the same in
+# both byte orders.
+FATE_FILTER_DRAWGRAPH_SRC = color=s=16x16:r=25:d=2,metadata=add:key=a:value=3:enable=not(floor(n/24)),metadata=add:key=b:value=7,metadata=add:key=c:value=12
+FATE_FILTER_DRAWGRAPH = drawgraph=m1=a:fg1=0xff0000ff:m2=b:fg2=0xff8080ff:m3=c:fg3=0xff4040ff:min=0:max=16:s=16x17:slide=replace
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH) += $(addprefix fate-filter-drawgraph-, bar dot line)
+fate-filter-drawgraph-%: CMD = framecrc -lavfi "$(FATE_FILTER_DRAWGRAPH_SRC),$(FATE_FILTER_DRAWGRAPH):mode=$(word 4, $(subst -, ,$(@)))"
+
+# reverse holds every frame until EOF, so drawing into an output frame shows
+# up in the checksums
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH REVERSE) += $(addprefix fate-filter-drawgraph-reverse-, frame replace scroll rscroll)
+fate-filter-drawgraph-reverse-%: CMD = framecrc -lavfi "color=s=8x8:r=5:d=1.2,metadata=add:key=a:value=1:enable=not(floor(n/3)),metadata=add:key=a:value=6,drawgraph=m1=a:fg1=0xff0000ff:min=0:max=8:s=4x8:slide=$(call FATE_TARGET_WORD,5),reverse"
+
+# none of the default foreground colors reads the same in both byte orders
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH) += fate-filter-drawgraph-colors
+fate-filter-drawgraph-colors: CMD = framecrc -lavfi "color=s=8x8:r=5:d=0.6,metadata=add:key=a:value=2,metadata=add:key=b:value=6,metadata=add:key=c:value=10,metadata=add:key=d:value=14,drawgraph=m1=a:m2=b:m3=c:m4=d:min=0:max=16:s=4x8:bg=0x204060:mode=bar"
+
+# each output frame carries only the side data and metadata of its input frame
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER COLOR_FILTER ADDROI_FILTER METADATA_FILTER DRAWGRAPH_FILTER) += fate-filter-drawgraph-props
+fate-filter-drawgraph-props: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame=pts:frame_tags:frame_side_data=side_data_type -bitexact -f lavfi "color=s=4x8:r=5:d=0.6,addroi=0:0:4:4:-1/5,metadata=add:key=a:value=3:enable=not(n),drawgraph=m1=a:s=4x8"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT THISTOGRAM) += fate-filter-thistogram-scroll
+fate-filter-thistogram-scroll: CMD = framecrc -lavfi testsrc2=s=65x49:r=1:d=1,format=yuv420p,thistogram=display_mode=parade:components=7:slide=scroll -flags +bitexact
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT THISTOGRAM) += fate-filter-thistogram-alpha
+fate-filter-thistogram-alpha: CMD = framecrc -lavfi testsrc2=s=65x49:r=1:d=1,format=yuva444p,thistogram=components=15,format=yuv444p -flags +bitexact
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT THISTOGRAM REVERSE) += $(addprefix fate-filter-thistogram-reverse-, replace frame scroll rscroll)
+fate-filter-thistogram-reverse-%: CMD = framecrc -lavfi "testsrc2=s=64x48:r=5:d=1.2,scale=flags=accurate_rnd+bitexact,format=yuv420p,thistogram=width=2:envelope=1:components=1:slide=$(call FATE_TARGET_WORD,5),reverse"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT HISTOGRAM) += fate-filter-histogram-overlay-alpha
+fate-filter-histogram-overlay-alpha: CMD = framecrc -lavfi testsrc2=s=65x49:r=1:d=1,format=yuva444p,histogram=components=15:display_mode=overlay,format=yuv444p -flags +bitexact
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT WAVEFORM) += fate-filter-waveform-alpha
+fate-filter-waveform-alpha: CMD = framecrc -lavfi testsrc2=s=65x49:r=1:d=1,format=yuva444p,waveform=components=15:graticule=green,format=yuv444p -flags +bitexact
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_WAVEFORM_FILTER) += fate-filter-waveform_column
+fate-filter-waveform_column: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform -flags +bitexact -sws_flags +accurate_rnd+bitexact
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_WAVEFORM_FILTER) += fate-filter-waveform_row
+fate-filter-waveform_row: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform=m=row -flags +bitexact -sws_flags +accurate_rnd+bitexact
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT WAVEFORM) += fate-filter-waveform_row_low
+fate-filter-waveform_row_low: CMD = framecrc -lavfi "color=s=64x20:r=1:d=1,format=yuv444p,waveform=m=row:c=7:d=parade:g=green:o=1;color=s=64x19:r=1:d=1,format=yuv444p,waveform=m=row:c=7:d=parade:g=green:o=1" -flags +bitexact
+
+FATE_WAVEFORM_ROW_LOW10 = format=yuv444p10le,scale,format=yuv444p10,waveform=m=row:c=7:d=parade:g=green:o=1:b=0,scale=in_range=full:out_range=full,format=yuv444p10le
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT SCALE WAVEFORM) += fate-filter-waveform_row_low10
+fate-filter-waveform_row_low10: CMD = framecrc -lavfi "color=s=64x20:r=1:d=1,$(FATE_WAVEFORM_ROW_LOW10);color=s=64x19:r=1:d=1,$(FATE_WAVEFORM_ROW_LOW10)" -pix_fmt yuv444p10le -flags +bitexact
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_WAVEFORM_FILTER) += fate-filter-waveform_envelope
+fate-filter-waveform_envelope: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform=e=3 -flags +bitexact -sws_flags +accurate_rnd+bitexact
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_WAVEFORM_FILTER) += fate-filter-waveform_uv
+fate-filter-waveform_uv: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform=c=6 -flags +bitexact -sws_flags +accurate_rnd+bitexact
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VECTORSCOPE_FILTER) += fate-filter-vectorscope_gray
+fate-filter-vectorscope_gray: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf vectorscope=gray -sws_flags +accurate_rnd+bitexact -frames:v 3
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VECTORSCOPE_FILTER) += fate-filter-vectorscope_color
+fate-filter-vectorscope_color: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf vectorscope=color -sws_flags +accurate_rnd+bitexact -frames:v 3
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VECTORSCOPE_FILTER) += fate-filter-vectorscope_color2
+fate-filter-vectorscope_color2: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf vectorscope=color2 -sws_flags +accurate_rnd+bitexact -frames:v 3
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VECTORSCOPE_FILTER) += fate-filter-vectorscope_color3
+fate-filter-vectorscope_color3: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf vectorscope=color3 -sws_flags +accurate_rnd+bitexact -frames:v 3
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VECTORSCOPE_FILTER) += fate-filter-vectorscope_color4
+fate-filter-vectorscope_color4: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf vectorscope=color4 -sws_flags +accurate_rnd+bitexact -frames:v 3
+
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, VECTORSCOPE_FILTER SCALE_FILTER) += fate-filter-vectorscope_xy
+fate-filter-vectorscope_xy: CMD = framecrc -auto_conversion_filters -c:v pgmyuv -i $(SRC) -vf vectorscope=x=0:y=1 -sws_flags +accurate_rnd+bitexact -frames:v 3
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_MERGEPLANES_FILTER) += fate-filter-mergeplanes
+fate-filter-mergeplanes: tests/data/filtergraphs/mergeplanes
+fate-filter-mergeplanes: CMD = framecrc -c:v pgmyuv -i $(SRC) -c:v pgmyuv -i $(SRC) -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/mergeplanes
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_HSTACK_FILTER) += fate-filter-hstack
+fate-filter-hstack: tests/data/filtergraphs/hstack
+fate-filter-hstack: CMD = framecrc -c:v pgmyuv -i $(SRC) -c:v pgmyuv -i $(SRC) -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/hstack
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VSTACK_FILTER) += fate-filter-vstack
+fate-filter-vstack: tests/data/filtergraphs/vstack
+fate-filter-vstack: CMD = framecrc -c:v pgmyuv -i $(SRC) -c:v pgmyuv -i $(SRC) -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/vstack
+
+FATE_FILTER_OVERLAY-$(call FILTERDEMDEC, SCALE OVERLAY, IMAGE2, PGMYUV) += fate-filter-overlay
+fate-filter-overlay: CMD = framecrc -c:v pgmyuv -i $(SRC) -c:v pgmyuv -i $(SRC) -/filter_complex $(FILTERGRAPH)
+
+FATE_FILTER_OVERLAY-$(call FILTERDEMDEC, SPLIT SCALE PAD OVERLAY, IMAGE2, PGMYUV) += $(addprefix fate-filter-overlay_, rgb yuv420 yuv420p10 nv12 nv21 yuv422 yuv422p10 yuv444 yuv444p10)
+fate-filter-overlay_%: CMD = framecrc -auto_conversion_filters -c:v pgmyuv -i $(SRC) -/filter_complex $(FILTERGRAPH)
+fate-filter-overlay_yuv420: CMD = framecrc -c:v pgmyuv -i $(SRC) -/filter_complex $(FILTERGRAPH)
+fate-filter-overlay_%p10: CMD = framecrc -auto_conversion_filters -c:v pgmyuv -i $(SRC) -/filter_complex $(FILTERGRAPH) -pix_fmt $(@:fate-filter-overlay_%=%)le -frames:v 3
+
+$(addprefix fate-filter-overlay_, nv12 nv21): REF = $(SRC_PATH)/tests/ref/fate/filter-overlay_yuv420
+
+FATE_FILTER_OVERLAY_SAMPLES-$(call FILTERDEMDEC, SCALE OVERLAY, MATROSKA, H264 DVDSUB) += fate-filter-overlay-dvdsub-2397
+fate-filter-overlay-dvdsub-2397: CMD = framecrc -auto_conversion_filters -flags bitexact -i $(TARGET_SAMPLES)/filter/242_4.mkv -/filter_complex $(FILTERGRAPH) -c:a copy
+
+FATE_FILTER_OVERLAY := $(FATE_FILTER_OVERLAY-yes) $(FATE_FILTER_OVERLAY_SAMPLES-yes)
+$(FATE_FILTER_OVERLAY): FILTERGRAPH = $(TARGET_PATH)/tests/data/filtergraphs/$(@:fate-filter-%=%)
+$(FATE_FILTER_OVERLAY): fate-filter-%: tests/data/filtergraphs/%
+FATE_FILTER_VSYNTH-yes += $(FATE_FILTER_OVERLAY-yes)
+
+FATE_FILTER_OVERLAY_ALPHA-$(call FILTERDEMDEC, COLOR FORMAT OVERLAY SCALE, IMAGE_PNG_PIPE, PNG) := yuv420_yuva420 yuv422_yuva422 yuv444_yuva444 gbrp_gbrap yuva420_yuva420 yuva422_yuva422 yuva444_yuva444 gbrap_gbrap
+FATE_FILTER_OVERLAY_ALPHA-$(call FILTERDEMDEC, COLOR FORMAT OVERLAY, IMAGE_PNG_PIPE, PNG) += rgb_rgba rgba_rgba
+FATE_FILTER_OVERLAY_ALPHA := $(addprefix fate-filter-overlay_, $(FATE_FILTER_OVERLAY_ALPHA-yes))
+$(FATE_FILTER_OVERLAY_ALPHA): SRC = $(TARGET_SAMPLES)/png1/lena-rgba.png
+$(FATE_FILTER_OVERLAY_ALPHA): CMD = framecrc -i $(SRC) -sws_flags +accurate_rnd+bitexact -vf $(FILTER) -frames:v 1
+
+fate-filter-overlay_yuv420_yuva420:  FILTER = "scale,format=yuva420p[over];color=black:128x128,format=yuv420p[main];[main][over]overlay=format=yuv420"
+fate-filter-overlay_yuv422_yuva422:  FILTER = "scale,format=yuva422p[over];color=black:128x128,format=yuv422p[main];[main][over]overlay=format=yuv422"
+fate-filter-overlay_yuv444_yuva444:  FILTER = "scale,format=yuva444p[over];color=black:128x128,format=yuv444p[main];[main][over]overlay=format=yuv444"
+fate-filter-overlay_rgb_rgba:        FILTER = "format=rgba[over];color=black:128x128,format=rgb24[main];[main][over]overlay=format=rgb"
+fate-filter-overlay_gbrp_gbrap:      FILTER = "scale,format=gbrap[over];color=black:128x128,format=gbrp[main];[main][over]overlay=format=gbrp"
+
+fate-filter-overlay_yuva420_yuva420: FILTER = "scale,format=yuva420p[over];color=black:128x128,format=yuva420p[main];[main][over]overlay=format=yuv420"
+fate-filter-overlay_yuva422_yuva422: FILTER = "scale,format=yuva422p[over];color=black:128x128,format=yuva422p[main];[main][over]overlay=format=yuv422"
+fate-filter-overlay_yuva444_yuva444: FILTER = "scale,format=yuva444p[over];color=black:128x128,format=yuva444p[main];[main][over]overlay=format=yuv444"
+fate-filter-overlay_rgba_rgba:       FILTER = "format=rgba[over];color=black:128x128,format=rgba[main];[main][over]overlay=format=rgb"
+fate-filter-overlay_gbrap_gbrap:     FILTER = "scale,format=gbrap[over];color=black:128x128,format=gbrap[main];[main][over]overlay=format=gbrp"
+
+FATE_FILTER_SAMPLES-yes += $(FATE_FILTER_OVERLAY_SAMPLES-yes) $(FATE_FILTER_OVERLAY_ALPHA)
+fate-filter-overlays: $(FATE_FILTER_OVERLAY) $(FATE_FILTER_OVERLAY_ALPHA)
+
+# framesync options through overlay, the second input covers the main one
+# so each output frame is a frame of one of the two inputs
+FATE_FRAMESYNC = $(addprefix fate-filter-framesync-, eof-repeat eof-endall eof-pass shortest norepeatlast main-short main-short-shortest)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE OVERLAY) += $(FATE_FRAMESYNC)
+$(FATE_FRAMESYNC): CMD = framecrc -lavfi "testsrc2=s=32x32:r=5:d=$(MAIN_DUR),format=yuv420p[a];testsrc2=s=32x32:r=5:d=$(SECOND_DUR),format=yuva420p,negate[b];[a][b]overlay=$(FSYNC_OPTS)"
+$(FATE_FRAMESYNC): MAIN_DUR = 1
+$(FATE_FRAMESYNC): SECOND_DUR = 0.4
+fate-filter-framesync-eof-repeat:   FSYNC_OPTS = eof_action=repeat
+fate-filter-framesync-eof-endall:   FSYNC_OPTS = eof_action=endall
+fate-filter-framesync-eof-pass:     FSYNC_OPTS = eof_action=pass
+fate-filter-framesync-shortest:     FSYNC_OPTS = shortest=1
+fate-filter-framesync-shortest:     REF = $(SRC_PATH)/tests/ref/fate/filter-framesync-eof-endall
+fate-filter-framesync-norepeatlast: FSYNC_OPTS = repeatlast=0
+fate-filter-framesync-norepeatlast: REF = $(SRC_PATH)/tests/ref/fate/filter-framesync-eof-pass
+# a main input that ends first
+fate-filter-framesync-main-short fate-filter-framesync-main-short-shortest: MAIN_DUR = 0.4
+fate-filter-framesync-main-short fate-filter-framesync-main-short-shortest: SECOND_DUR = 1
+# the overlay moves off the frame after 0.5 s to show which main frame is kept
+fate-filter-framesync-main-short:          FSYNC_OPTS = eof_action=repeat:x=W*floor(2*t)
+fate-filter-framesync-main-short-shortest: FSYNC_OPTS = shortest=1
+fate-filter-framesync-main-short-shortest: REF = $(SRC_PATH)/tests/ref/fate/filter-framesync-eof-endall
+
+# a second input that starts at 0.4 s, and one at 2 fps against 5 fps
+FATE_FRAMESYNC_LATE = fate-filter-framesync-late fate-filter-framesync-late-pass
+FATE_FRAMESYNC_RATE = fate-filter-framesync-rate fate-filter-framesync-rate-nearest
+FATE_FRAMESYNC_TS = $(FATE_FRAMESYNC_LATE) $(FATE_FRAMESYNC_RATE)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE SETPTS OVERLAY) += $(FATE_FRAMESYNC_LATE)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE OVERLAY) += $(FATE_FRAMESYNC_RATE)
+$(FATE_FRAMESYNC_TS): CMD = framecrc -lavfi "testsrc2=s=32x32:r=5:d=1,format=yuv420p[a];testsrc2=s=32x32:$(SECOND),format=yuva420p,negate[b];[a][b]overlay=$(FSYNC_OPTS)"
+$(FATE_FRAMESYNC_LATE): SECOND = r=5:d=0.4,setpts=PTS+0.4/TB
+fate-filter-framesync-late:         FSYNC_OPTS = eof_action=repeat
+fate-filter-framesync-late-pass:    FSYNC_OPTS = eof_action=pass
+$(FATE_FRAMESYNC_RATE): SECOND = r=2:d=1
+fate-filter-framesync-rate:         FSYNC_OPTS = ts_sync_mode=default
+fate-filter-framesync-rate-nearest: FSYNC_OPTS = ts_sync_mode=nearest
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_PHASE_FILTER) += fate-filter-phase
+fate-filter-phase: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf phase
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR CONCAT FORMAT PHOTOSENSITIVITY) += fate-filter-photosensitivity-blend
+fate-filter-photosensitivity-blend: CMD = framecrc -lavfi "color=black:s=16x16:r=1:d=1[black];color=white:s=16x16:r=1:d=2[white];[black][white]concat=n=2:v=1:a=0,format=rgb24,photosensitivity=frames=2:threshold=95:blend=0.5" -pix_fmt rgb24
+
+PHOTOSENSITIVITY_METADATA_DEPS = FFPROBE LAVFI_INDEV COLOR_FILTER CONCAT_FILTER FORMAT_FILTER \
+                                 PHOTOSENSITIVITY_FILTER WRAPPED_AVFRAME_DECODER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(PHOTOSENSITIVITY_METADATA_DEPS)) += fate-filter-metadata-photosensitivity-blend0
+fate-filter-metadata-photosensitivity-blend0: CMD = run $(FILTER_METADATA_COMMAND) "color=black:s=16x16:r=1:d=1[black];color=white:s=16x16:r=1:d=1[white];[black][white]concat=n=2:v=1:a=0,format=rgb24,photosensitivity=frames=2:threshold=95:blend=0"
+
+FATE_REMOVEGRAIN := 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 \
+                    16 17 18 19 20 21 22 23 24
+FATE_REMOVEGRAIN := $(addprefix fate-filter-removegrain-mode-, $(FATE_REMOVEGRAIN))
+$(FATE_REMOVEGRAIN): MODE = $(word 5, $(subst -, ,$(@)))
+$(FATE_REMOVEGRAIN): CMD = framecrc -c:v pgmyuv -i $(SRC) -frames:v 1 -vf removegrain=$(MODE):$(MODE):$(MODE)
+FATE_REMOVEGRAIN-$(call FILTERDEMDEC, REMOVEGRAIN, IMAGE2, PGMYUV) += $(FATE_REMOVEGRAIN)
+fate-filter-removegrain: $(FATE_REMOVEGRAIN-yes)
+FATE_FILTER_VSYNTH-yes += $(FATE_REMOVEGRAIN-yes)
+
+# planes without a whole SIMD block: 2 columns of luma, 1 column of chroma
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 REMOVEGRAIN) += fate-filter-removegrain-narrow
+fate-filter-removegrain-narrow: CMD = framecrc -lavfi testsrc2=s=2x8:r=1:d=1,removegrain=1:1:1 -pix_fmt yuv420p
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_SEPARATEFIELDS_FILTER) += fate-filter-separatefields
+fate-filter-separatefields: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf separatefields
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_WEAVE_FILTER) += fate-filter-weave
+fate-filter-weave: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf weave=bottom
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_SELECT_FILTER) += fate-filter-select-alternate
+fate-filter-select-alternate: tests/data/filtergraphs/select-alternate
+fate-filter-select-alternate: CMD = framecrc -c:v pgmyuv -i $(SRC) -/filter $(TARGET_PATH)/tests/data/filtergraphs/select-alternate
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE SELECT_FILTER SMPTEBARS_FILTER LAVFI_INDEV) += fate-filter-select-ffprobe
+fate-filter-select-ffprobe: CMD = probe -print_format compact -show_entries packet=stream_index,pts,pts_time -f lavfi "smptebars=d=1,select=n=2:e=1[out0][out1]"
+
+FATE_FILTER-$(call FILTERFRAMECRC, SMPTEBARS SELECT, LAVFI_INDEV WRAPPED_AVFRAME_ENCODER NULL_MUXER) += fate-filter-select-buffering
+fate-filter-select-buffering: tests/data/filtergraphs/select-buffering
+fate-filter-select-buffering: CMD = framecrc -filter_buffered_frames 1 -f lavfi -i "smptebars=d=21" -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/select-buffering -map "[o1]" -f null none -map "[o2]" -f null none -map "[o3]"
+
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, SETPTS_FILTER  SETTB_FILTER) += fate-filter-setpts
+fate-filter-setpts: tests/data/filtergraphs/setpts
+fate-filter-setpts: CMD = framecrc -c:v pgmyuv -i $(SRC) -/filter $(TARGET_PATH)/tests/data/filtergraphs/setpts
+
+FATE_SHUFFLEFRAMES += fate-filter-shuffleframes
+fate-filter-shuffleframes: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf shuffleframes="2|1|0"
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_SHUFFLEFRAMES_FILTER) += $(FATE_SHUFFLEFRAMES)
+
+FATE_SHUFFLEPLANES-$(call ALLYES, SCALE_FILTER SHUFFLEPLANES_FILTER) += fate-filter-shuffleplanes-dup-luma
+fate-filter-shuffleplanes-dup-luma: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=yuva444p,shuffleplanes=0:0:0:0
+
+FATE_SHUFFLEPLANES-$(CONFIG_SHUFFLEPLANES_FILTER) += fate-filter-shuffleplanes-swapuv
+fate-filter-shuffleplanes-swapuv: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf shuffleplanes=0:2:1:0
+
+FATE_FILTER_VSYNTH_PGMYUV-yes += $(FATE_SHUFFLEPLANES-yes)
+
+FATE_SWAPRECT += fate-filter-swaprect
+fate-filter-swaprect: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf swaprect
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_SWAPRECT_FILTER) += $(FATE_SWAPRECT)
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_TBLEND_FILTER) += fate-filter-tblend
+fate-filter-tblend: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf tblend=all_mode=difference128
+
+FATE_FILTER-$(call FILTERFRAMECRC, BLEND FORMAT NULLSRC SCALE SPLIT) += fate-filter-blend-expr-clipping
+fate-filter-blend-expr-clipping: CMD = framecrc -lavfi "nullsrc=s=1x1:d=1:r=1,format=gray10,split[a][b];[a][b]blend=c0_expr=1024,scale" -pix_fmt gray10le
+
+# the frame kept for hstack is not writable, so the unprocessed right and bottom borders have to be copied
+FATE_FILTER_DCTDNOIZ_BORDER = fate-filter-dctdnoiz-border-gbrp fate-filter-dctdnoiz-border-rgb24
+$(FATE_FILTER_DCTDNOIZ_BORDER): CMD = framecrc -lavfi "testsrc2=s=64x64:r=1:d=2,format=$(@:fate-filter-dctdnoiz-border-%=%),split[a][b];[a]dctdnoiz=overlap=5[c];[b][c]hstack,split[d][e];[d]crop=2:64:126:0[right];[e]crop=64:2:64:62[bottom]" -map "[right]" -map "[bottom]"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SPLIT DCTDNOIZ HSTACK CROP) += $(FATE_FILTER_DCTDNOIZ_BORDER)
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_TELECINE_FILTER) += fate-filter-telecine
+fate-filter-telecine: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf telecine
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TPAD) += fate-filter-tpad-add fate-filter-tpad-clone fate-filter-tpad-add-duration
+fate-filter-tpad-add:   CMD = framecrc -lavfi testsrc2=d=1:r=2,tpad=start=1:stop=3:color=gray
+fate-filter-tpad-clone: CMD = framecrc -lavfi testsrc2=d=1:r=2,tpad=start=1:stop=2:stop_mode=clone:color=black
+fate-filter-tpad-add-duration: CMD = framecrc -lavfi testsrc2=d=1:r=2,tpad=start_duration=0.5s:stop_duration=1.5s:color=gray
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_TRANSPOSE_FILTER) += fate-filter-transpose
+fate-filter-transpose: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf transpose
+
+FATE_TRIM += fate-filter-trim-duration
+fate-filter-trim-duration: CMD = framecrc -i $(SRC) -vf trim=start=0.4:duration=0.05
+
+FATE_TRIM += fate-filter-trim-frame
+fate-filter-trim-frame: CMD = framecrc -i $(SRC) -vf trim=start_frame=3:end_frame=10
+
+FATE_TRIM += fate-filter-trim-mixed
+fate-filter-trim-mixed: CMD = framecrc -i $(SRC) -vf trim=start=0.2:end=0.4:start_frame=1:end_frame=3
+
+FATE_TRIM += fate-filter-trim-time
+fate-filter-trim-time: CMD = framecrc -i $(SRC) -vf trim=0:0.09
+
+FATE_FILTER_VSYNTH-$(call FILTERDEMDEC, TRIM, IMAGE2, PGM) += $(FATE_TRIM)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 UNTILE) += fate-filter-untile
+fate-filter-untile: CMD = framecrc -lavfi testsrc2=d=1:r=2,untile=2x2
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 UNTILE) += fate-filter-untile-yuv422p
+fate-filter-untile-yuv422p: CMD = framecrc -lavfi testsrc2=d=1:r=2,format=yuv422p,untile=2x2
+
+FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_UNSHARP_FILTER) += fate-filter-unsharp
+fate-filter-unsharp: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf unsharp=11:11:-1.5:11:11:-1.5
+
+FATE_FILTER_VSYNTH-$(call FILTERFRAMECRC, TESTSRC2 SCALE UNSHARP) += fate-filter-unsharp-yuv420p10
+fate-filter-unsharp-yuv420p10: CMD = framecrc -lavfi testsrc2=r=2:d=10,scale,format=yuv420p10,unsharp=11:11:-1.5:11:11:-1.5,scale -pix_fmt yuv420p10le -flags +bitexact -sws_flags +accurate_rnd+bitexact
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, PERMS HQDN3D, SMJPEG, MJPEG) += fate-filter-hqdn3d-sample
+fate-filter-hqdn3d-sample: tests/data/filtergraphs/hqdn3d
+fate-filter-hqdn3d-sample: CMD = framecrc -idct simple -i $(TARGET_SAMPLES)/smjpeg/scenwin.mjpg -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/hqdn3d -an
+
+FATE_FILTER_EPX-$(call FILTERDEMDEC, SCALE EPX, IMAGE2, PNG) = fate-filter-ep2x fate-filter-ep3x
+FATE_FILTER_SAMPLES-yes += $(FATE_FILTER_EPX-yes)
+fate-filter-ep2x: CMD = framecrc -i $(TARGET_SAMPLES)/filter/pixelart%d.png -vf scale,format=rgb32,epx=2,scale,format=bgra
+fate-filter-ep3x: CMD = framecrc -i $(TARGET_SAMPLES)/filter/pixelart%d.png -vf scale,format=rgb32,epx=3,scale,format=bgra
+fate-filter-epx: $(FATE_FILTER_EPX-yes)
+
+FATE_FILTER_HQX-$(call FILTERDEMDEC, SCALE HQX, IMAGE2, PNG) = fate-filter-hq2x fate-filter-hq3x fate-filter-hq4x
+FATE_FILTER_SAMPLES-yes += $(FATE_FILTER_HQX-yes)
+fate-filter-hq2x: CMD = framecrc -i $(TARGET_SAMPLES)/filter/pixelart%d.png -vf scale,format=rgb32,hqx=2,scale,format=bgra
+fate-filter-hq3x: CMD = framecrc -i $(TARGET_SAMPLES)/filter/pixelart%d.png -vf scale,format=rgb32,hqx=3,scale,format=bgra
+fate-filter-hq4x: CMD = framecrc -i $(TARGET_SAMPLES)/filter/pixelart%d.png -vf scale,format=rgb32,hqx=4,scale,format=bgra
+fate-filter-hqx: $(FATE_FILTER_HQX-yes)
+
+FATE_FILTER_XBR-$(call FILTERDEMDEC, SCALE XBR, IMAGE2, PNG) = fate-filter-2xbr fate-filter-3xbr fate-filter-4xbr
+FATE_FILTER_SAMPLES-yes += $(FATE_FILTER_XBR-yes)
+fate-filter-2xbr: CMD = framecrc -i $(TARGET_SAMPLES)/filter/pixelart%d.png -vf scale,xbr=2,scale -pix_fmt bgra
+fate-filter-3xbr: CMD = framecrc -i $(TARGET_SAMPLES)/filter/pixelart%d.png -vf scale,xbr=3,scale -pix_fmt bgra
+fate-filter-4xbr: CMD = framecrc -i $(TARGET_SAMPLES)/filter/pixelart%d.png -vf scale,xbr=4,scale -pix_fmt bgra
+fate-filter-xbr: $(FATE_FILTER_XBR-yes)
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, PERMS CURVES, AVI, UTVIDEO) += fate-filter-curves
+fate-filter-curves: CMD = framecrc -i $(TARGET_SAMPLES)/utvideo/utvideo_rgb_median.avi -vf perms=random,curves=vintage
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, FORMAT PERMS GRADFUN SCALE, VMD, VMDVIDEO) += fate-filter-gradfun-sample
+fate-filter-gradfun-sample: tests/data/filtergraphs/gradfun
+fate-filter-gradfun-sample: CMD = framecrc -auto_conversion_filters -i $(TARGET_SAMPLES)/vmd/12.vmd -/filter $(TARGET_PATH)/tests/data/filtergraphs/gradfun -an -frames:v 20
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 CONCAT SENDCMD, FILE_PROTOCOL) += fate-filter-concat-next-last
+fate-filter-concat-next-last: tests/data/filtergraphs/concat-next-last
+fate-filter-concat-next-last: CMD = framecrc -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/concat-next-last
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC SINE CONCAT, FILE_PROTOCOL) += fate-filter-concat fate-filter-concat-vfr
+fate-filter-concat: tests/data/filtergraphs/concat
+fate-filter-concat: CMD = framecrc -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/concat
+fate-filter-concat-vfr: tests/data/filtergraphs/concat-vfr
+fate-filter-concat-vfr: CMD = framecrc -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/concat-vfr
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 CHROMASHIFT) += fate-filter-chromashift-smear fate-filter-chromashift-wrap
+fate-filter-chromashift-smear: CMD = framecrc -lavfi testsrc2=r=5:d=1,chromashift=cbh=-1:cbv=1:crh=2:crv=-2:edge=smear -pix_fmt yuv420p
+fate-filter-chromashift-wrap:  CMD = framecrc -lavfi testsrc2=r=5:d=1,chromashift=cbh=-1:cbv=1:crh=2:crv=-2:edge=wrap  -pix_fmt yuv420p
+
+# $(call FATE_TSRC2,pix_fmt[,size[,duration[,rate]]]): testsrc2 converted to pix_fmt, two frames by default
+FATE_TSRC2 = testsrc2=s=$(or $(2),64x48):r=$(or $(4),5):d=$(or $(3),0.4),scale=flags=accurate_rnd+bitexact,format=$(1)
+FATE_TARGET_WORD = $(word $(1),$(subst -, ,$(@)))
+# native-endian name of a pix_fmt written with le, for filters that only take native formats
+FATE_NE = $(patsubst %le,%,$(1))
+# $(call FATE_TSRC2_T,pix_fmt): ten 48x32 frames, for temporal filters
+FATE_TSRC2_T = testsrc2=s=48x32:r=10:d=1,scale=flags=accurate_rnd+bitexact,format=$(1)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT MORPHO) += $(addprefix fate-filter-morpho-, gradient-gray16le tophat-gray tophat-gray16le blackhat-gray erode-gbrap open-planes)
+fate-filter-morpho-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-morpho-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT)))[a];$(call FATE_TSRC2,$(call FATE_NE,$(FMT)),8x8)[b];[a][b]morpho=mode=$(call FATE_TARGET_WORD,4),scale" -pix_fmt $(FMT)
+fate-filter-morpho-open-planes: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p)[a];$(call FATE_TSRC2,yuv444p,32x32)[b];[a][b]morpho=mode=open:planes=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ELBG) += fate-filter-elbg-rgb24 fate-filter-elbg-use-alpha-rgb24 fate-filter-elbg-pal8
+fate-filter-elbg-rgb24: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24),elbg=l=8:seed=1"
+fate-filter-elbg-use-alpha-rgb24: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24),elbg=l=8:seed=1:use_alpha=1"
+# the default l=256 makes ELBG write the whole palette
+fate-filter-elbg-pal8: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24),elbg=seed=2:pal8=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FILLBORDERS) += $(addprefix fate-filter-fillborders-, \
+    smear-yuv420p mirror-yuv420p fade-yuv420p reflect-yuv420p wrap-yuv420p \
+    smear-yuv444p16le mirror-yuv444p16le fixed-yuv444p16le reflect-yuv444p16le wrap-yuv444p16le fade-yuv444p16le margins-yuv444p16le)
+fate-filter-fillborders-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-fillborders-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),fillborders=left=5:right=3:top=2:bottom=4:mode=$(call FATE_TARGET_WORD,4):color=red,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ FILLBORDERS) += fate-filter-fillborders-margins-gbrap
+fate-filter-fillborders-margins-gbrap: CMD = framecrc -lavfi "nullsrc=s=64x48:r=5:d=0.4,format=gbrap,geq=r=X+N:g=Y:b=X+Y:a=3*X+Y+N,fillborders=left=5:right=3:top=2:bottom=4:mode=margins"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DISPLACE HFLIP NEGATE) += $(addprefix fate-filter-displace-, blank smear wrap mirror wrap-rgb24)
+fate-filter-displace-%: FMT = yuv420p
+fate-filter-displace-wrap-rgb24: FMT = rgb24
+fate-filter-displace-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(FMT))[a];$(call FATE_TSRC2,$(FMT)),hflip[b];$(call FATE_TSRC2,$(FMT)),negate[c];[a][b][c]displace=edge=$(call FATE_TARGET_WORD,4)"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT LUT2 NEGATE) += fate-filter-lut2-8to16bit
+fate-filter-lut2-8to16bit: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p)[a];$(call FATE_TSRC2,yuv420p),negate[b];[a][b]lut2=c0=x*256+y:d=16,format=yuv420p16,scale" -pix_fmt yuv420p16le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TLUT2) += fate-filter-tlut2
+fate-filter-tlut2: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),tlut2=c0=(x+y)/2:c1=abs(x-y)"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DATASCOPE) += $(addprefix fate-filter-datascope-, color-yuv420p color2-yuv420p color2-yuv444p10le dec)
+fate-filter-datascope-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5)),datascope=s=256x192:x=4:y=4:mode=$(call FATE_TARGET_WORD,4):axis=1"
+fate-filter-datascope-dec: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p10le),datascope=s=256x192:format=dec:components=5"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT PIXSCOPE) += $(addprefix fate-filter-pixscope-, gbrp yuv444p10le)
+fate-filter-pixscope-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,4),640x480),pixscope=x=0.3:y=0.6:w=9:h=9:wx=0.5:wy=0.5"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT OSCILLOSCOPE) += fate-filter-oscilloscope-gbrp
+fate-filter-oscilloscope-gbrp: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrp,1152x240),oscilloscope=x=0.5:y=0.5:s=1:t=0.3:c=15:tw=1:g=1:st=1:sc=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CONVOLUTION) += $(addprefix fate-filter-convolution-, 3x3-yuv420p 3x3-yuv444p16le 5x5-yuv420p 5x5-yuv444p16le 7x7-yuv420p 7x7-yuv444p16le row-yuv420p row-yuv444p16le)
+fate-filter-convolution-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-convolution-%: SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
+fate-filter-convolution-3x3-%: CMD = framecrc -lavfi "$(SRC),convolution=0m=1|2|1|2|4|2|1|2|1:0rdiv=1/16:1m=0|-1|0|-1|5|-1|0|-1|0:2m=1|1|1|1|1|1|1|1|1:2rdiv=1/9,scale" -pix_fmt $(FMT)
+fate-filter-convolution-5x5-%: CMD = framecrc -lavfi "$(SRC),convolution=0m=1|4|6|4|1|4|16|24|16|4|6|24|36|24|6|4|16|24|16|4|1|4|6|4|1:0rdiv=1/256:0bias=8,scale" -pix_fmt $(FMT)
+fate-filter-convolution-7x7-%: CMD = framecrc -lavfi "$(SRC),convolution=0m=1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1:0rdiv=1/49,scale" -pix_fmt $(FMT)
+fate-filter-convolution-row-%: CMD = framecrc -lavfi "$(SRC),convolution=0m=1|2|3|2|1:0rdiv=1/9:0mode=row:1m=1|2|1:1mode=column:1rdiv=1/4,scale" -pix_fmt $(FMT)
+
+FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT KIRSCH) += $(addprefix fate-filter-kirsch-, yuv420p yuv444p16le)
+FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT PREWITT) += fate-filter-prewitt-yuv420p
+FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ROBERTS) += fate-filter-roberts-yuv420p
+FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SCHARR) += fate-filter-scharr-yuv420p
+FATE_FILTER-yes += $(FATE_EDGE_FILTERS-yes)
+$(FATE_EDGE_FILTERS-yes): FMT = $(call FATE_TARGET_WORD,4)
+$(FATE_EDGE_FILTERS-yes): CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),$(call FATE_TARGET_WORD,3)=planes=15:scale=2:delta=10,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT AMPLIFY) += $(addprefix fate-filter-amplify-, lim-yuv420p lim16-yuv420p16le lim-gbrap r1-yuv444p10le)
+fate-filter-amplify-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-amplify-%: SRC = $(call FATE_TSRC2_T,$(call FATE_NE,$(FMT)))
+fate-filter-amplify-lim-%:   CMD = framecrc -lavfi "$(SRC),amplify=radius=2:factor=3:threshold=20:tolerance=2:low=10:high=20,scale" -pix_fmt $(FMT)
+fate-filter-amplify-lim16-%: CMD = framecrc -lavfi "$(SRC),amplify=radius=2:factor=3:threshold=5120:tolerance=512:low=2560:high=5120,scale" -pix_fmt $(FMT)
+fate-filter-amplify-r1-%:    CMD = framecrc -lavfi "$(SRC),amplify=radius=1:factor=4:threshold=60:planes=1,scale" -pix_fmt $(FMT)
+
+ATADENOISE_THR = 0a=0.3:0b=1:1a=0.3:1b=1:2a=0.3:2b=1
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ATADENOISE) += $(addprefix fate-filter-atadenoise-, \
+    p-yuv420p s-yuv420p sigp-yuv420p sigs-yuv420p \
+    p-yuv444p16le s-yuv444p16le sigp-gbrap12le sigsl-gray10le)
+fate-filter-atadenoise-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-atadenoise-%: SRC = $(call FATE_TSRC2_T,$(call FATE_NE,$(FMT)))
+fate-filter-atadenoise-p-%:      CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR),scale" -pix_fmt $(FMT)
+fate-filter-atadenoise-s-%:      CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR):a=s,scale" -pix_fmt $(FMT)
+fate-filter-atadenoise-sigp-%:   CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR):0s=1:1s=1:2s=1,scale" -pix_fmt $(FMT)
+fate-filter-atadenoise-sigs-%:   CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR):a=s:0s=1:1s=1:2s=1,scale" -pix_fmt $(FMT)
+fate-filter-atadenoise-sigsl-%:  CMD = framecrc -lavfi "$(SRC),atadenoise=0a=0.05:0b=0.1:0s=1:a=s,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BACKGROUNDKEY) += $(addprefix fate-filter-backgroundkey-, hard-yuva420p hard-yuva422p10le blend-yuva420p blend-yuva444p16le)
+fate-filter-backgroundkey-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-backgroundkey-%: SRC = $(call FATE_TSRC2_T,$(call FATE_NE,$(FMT)))
+fate-filter-backgroundkey-hard-%:  CMD = framecrc -lavfi "$(SRC),backgroundkey=threshold=0.005:similarity=0.05,scale" -pix_fmt $(FMT)
+fate-filter-backgroundkey-blend-%: CMD = framecrc -lavfi "$(SRC),backgroundkey=threshold=0.005:similarity=0.05:blend=0.1,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BILATERAL) += fate-filter-bilateral-yuv420p
+fate-filter-bilateral-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),bilateral=sigmaS=3:sigmaR=0.2:planes=15,scale" -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CHROMAKEY) += $(addprefix fate-filter-chromakey-, blend-yuva420p blend-yuva444p10le hard-yuva422p10le)
+fate-filter-chromakey-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-chromakey-%: SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
+fate-filter-chromakey-blend-%: CMD = framecrc -lavfi "$(SRC),chromakey=color=0x00ff00:similarity=0.2:blend=0.05,scale" -pix_fmt $(FMT)
+fate-filter-chromakey-hard-%:  CMD = framecrc -lavfi "$(SRC),chromakey=color=0x00ff00:similarity=0.4,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CHROMAHOLD) += $(addprefix fate-filter-chromahold-, hard-yuv444p blend-yuva420p yuv-yuv422p12le)
+fate-filter-chromahold-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-chromahold-%: SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
+fate-filter-chromahold-hard-%:  CMD = framecrc -lavfi "$(SRC),chromahold=color=0x00ff00:similarity=0.4,scale" -pix_fmt $(FMT)
+fate-filter-chromahold-blend-%: CMD = framecrc -lavfi "$(SRC),chromahold=color=0x00ff00:similarity=0.4:blend=0.2,scale" -pix_fmt $(FMT)
+fate-filter-chromahold-yuv-%:   CMD = framecrc -lavfi "$(SRC),chromahold=color=0x80c050:similarity=0.4:yuv=1,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CHROMANR) += $(addprefix fate-filter-chromanr-, \
+    thr-yuv444p thre-yuv420p thr-yuv420p16le thre-yuv444p16le std-yuv422p10le stde-yuva420p stde-yuv420p16le)
+fate-filter-chromanr-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-chromanr-%: SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
+fate-filter-chromanr-thr-%:  CMD = framecrc -lavfi "$(SRC),chromanr=thres=60:threy=20:threu=20:threv=20:sizew=3:sizeh=3,scale" -pix_fmt $(FMT)
+fate-filter-chromanr-thre-%: CMD = framecrc -lavfi "$(SRC),chromanr=thres=50:threy=20:threu=20:threv=30:sizew=3:sizeh=3:distance=1,scale" -pix_fmt $(FMT)
+fate-filter-chromanr-std-%:  CMD = framecrc -lavfi "$(SRC),chromanr=thres=40:stepw=2:steph=2,scale" -pix_fmt $(FMT)
+fate-filter-chromanr-stde-%: CMD = framecrc -lavfi "$(SRC),chromanr=thres=40:stepw=2:steph=2:distance=1,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BITPLANENOISE) += $(addprefix fate-filter-bitplanenoise-, gbrp yuv420p10le)
+fate-filter-bitplanenoise-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-bitplanenoise-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),bitplanenoise=bitplane=3:filter=1,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BM3D) += fate-filter-bm3d-fast-yuva420p
+fate-filter-bm3d-fast-yuva420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p,32x32),bm3d=sigma=10:block=8:bstep=8,scale" -pix_fmt yuva420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CIESCOPE) += $(addprefix fate-filter-ciescope-, luv-rgb24 ucs-rgba64 xyy-rgba xyy-rgb48)
+fate-filter-ciescope-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5)),ciescope=fill=0:s=256:$(OPTS),scale" -pix_fmt rgba64le
+fate-filter-ciescope-luv-rgb24:  OPTS = cie=luv:system=smpte:gamuts=uhdtv:showwhite=1
+fate-filter-ciescope-ucs-rgba64: OPTS = cie=ucs:system=ebu:gamuts=hdtv
+fate-filter-ciescope-xyy-rgba fate-filter-ciescope-xyy-rgb48: OPTS = system=widergb:gamuts=cie1931+apple
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORBALANCE) += fate-filter-colorbalance-gbrap10le
+fate-filter-colorbalance-gbrap10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrap10),colorbalance=rs=.3:gs=-.2:bs=.1:rm=-.3:gm=.2:bm=.4:rh=.2:gh=-.3:bh=.1:pl=1,scale" -pix_fmt gbrap10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORCHANNELMIXER) += $(addprefix fate-filter-colorchannelmixer-, gbrap gbrap10le rgb48le)
+fate-filter-colorchannelmixer-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-colorchannelmixer-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),colorchannelmixer=rr=.8:rg=.3:rb=-.1:gr=.2:gg=.7:gb=.1:br=-.2:bg=.3:bb=.9$(ALPHA),scale" -pix_fmt $(FMT)
+fate-filter-colorchannelmixer-gbrap: ALPHA = :ar=.1:ag=.1:ab=.1:aa=.9
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORCORRECT) += $(addprefix fate-filter-colorcorrect-median-, yuv420p yuv444p10le)
+fate-filter-colorcorrect-median-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-colorcorrect-median-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),colorcorrect=analyze=median,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORIZE) += $(addprefix fate-filter-colorize-, yuv420p yuv420p9le)
+fate-filter-colorize-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-colorize-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),colorize=hue=200:saturation=.7:lightness=.4:mix=.6,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORMATRIX) += $(addprefix fate-filter-colormatrix-, yuv422p yuv444p uyvy422)
+fate-filter-colormatrix-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,4)),colormatrix=$(OPTS)"
+fate-filter-colormatrix-yuv422p: OPTS = smpte170m:bt2020
+fate-filter-colormatrix-yuv444p fate-filter-colormatrix-uyvy422: OPTS = bt709:fcc
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORSPACE) += $(addprefix fate-filter-colorspace-, iprimaries range yuv444p10le)
+fate-filter-colorspace-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),colorspace=$(OPTS),scale" -pix_fmt $(or $(FMT),yuv420p)
+fate-filter-colorspace-iprimaries: OPTS = all=bt709:iall=bt709:iprimaries=film
+fate-filter-colorspace-range:      OPTS = range=pc:all=bt709:iall=bt709
+fate-filter-colorspace-yuv444p10le: OPTS = format=yuv444p10:all=bt709:iall=bt601-6-625
+fate-filter-colorspace-yuv444p10le: FMT = yuv444p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE XCORRELATE) += fate-filter-xcorrelate-yuv420p
+# negate only the first secondary frame so the two differ
+fate-filter-xcorrelate-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p)[a];$(call FATE_TSRC2,yuv420p,8x8),negate=enable=not(n)[b];[a][b]xcorrelate"
+
+FATE_CURVES_PRESETS = color_negative darker
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CURVES) += $(addprefix fate-filter-curves-preset-, $(FATE_CURVES_PRESETS))
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CURVES, FILE_PROTOCOL) += fate-filter-curves-natural-gbrp9le fate-filter-curves-pchip-rgb48le
+fate-filter-curves-preset-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrp),curves=preset=$(call FATE_TARGET_WORD,5),scale"
+fate-filter-curves-natural-gbrp9le: tests/data/filtergraphs/curves-natural
+fate-filter-curves-natural-gbrp9le: CMD = framecrc -/lavfi $(TARGET_PATH)/tests/data/filtergraphs/curves-natural -pix_fmt gbrp9le
+fate-filter-curves-pchip-rgb48le: tests/data/filtergraphs/curves-pchip
+fate-filter-curves-pchip-rgb48le: CMD = framecrc -/lavfi $(TARGET_PATH)/tests/data/filtergraphs/curves-pchip -pix_fmt rgb48le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DBLUR) += fate-filter-dblur-yuv420p10le
+fate-filter-dblur-yuv420p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p10),dblur=angle=30:radius=3,scale" -pix_fmt yuv420p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DEBAND) += $(addprefix fate-filter-deband-coupled-, yuv444p16le gbrap)
+fate-filter-deband-coupled-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-deband-coupled-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),deband=1thr=0.2:2thr=0.2:3thr=0.2:coupling=1:range=-6:d=-1,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DEBLOCK) += fate-filter-deblock-strong-yuv444p16le fate-filter-deblock-weak-yuv420p
+fate-filter-deblock-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-deblock-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),deblock=filter=$(call FATE_TARGET_WORD,4):alpha=0.3:beta=0.2:gamma=0.2$(if $(filter strong,$(call FATE_TARGET_WORD,4)),:delta=0.2),scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TESTSRC SCALE FORMAT DECIMATE) += fate-filter-decimate-ppsrc
+fate-filter-decimate-ppsrc: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.3,30)[a];testsrc=s=64x48:r=30:d=0.3,scale=flags=accurate_rnd+bitexact,format=yuv420p[b];[a][b]decimate=cycle=3:ppsrc=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE DEDOT) += fate-filter-dedot
+# chroma that alternates between frames is what the rainbows mode removes
+fate-filter-dedot: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1.2),negate=components=u+v:enable=mod(n\,2),dedot=lt=0.3:ct=0.3"
+
+FATE_DEFLICKER = $(addprefix fate-filter-deflicker-, am-yuv420p gm-yuv420p hm-yuv420p qm-yuv420p cm-yuv420p pm-yuv420p pm-yuv444p16le)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE DEFLICKER) += $(FATE_DEFLICKER)
+$(FATE_DEFLICKER): FMT = $(call FATE_TARGET_WORD,5)
+$(FATE_DEFLICKER): CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT)),,1.2),negate=components=y:enable=not(mod(n\,3)),deflicker=s=4:m=$(call FATE_TARGET_WORD,4),scale" -frames:v 5 -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE DEFLICKER) += fate-filter-deflicker-short-median
+# three frames in a window of seven
+fate-filter-deflicker-short-median: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),negate=components=y:enable=eq(n\,1),deflicker=s=7:m=median"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE DEFLICKER) += fate-filter-deflicker-median
+fate-filter-deflicker-median: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,2),negate=components=y:enable=not(mod(n\,3)),deflicker=s=5:m=median" -frames:v 5
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SETPTS DEJUDDER) += fate-filter-dejudder
+fate-filter-dejudder: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1,12),setpts=N+floor(N/4),dejudder"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DESPILL) += fate-filter-despill-green-rgba
+fate-filter-despill-green-rgba: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba),despill=mix=0.3:expand=0.2:red=1:green=-0.5:blue=0.5:brightness=0.1,scale"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DRAWBOX) += fate-filter-drawbox-replace
+fate-filter-drawbox-replace: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p),drawbox=x=8:y=6:w=30:h=20:color=0x2080c040:t=fill:replace=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DRAWGRID) += $(addprefix fate-filter-drawgrid-, invert-bgr24 replace-rgba expr)
+fate-filter-drawgrid-invert-bgr24: CMD = framecrc -lavfi "$(call FATE_TSRC2,bgr24),drawgrid=w=16:h=12:t=2:c=invert"
+fate-filter-drawgrid-replace-rgba: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba),drawgrid=w=16:h=12:t=2:c=0x2080c040:replace=1"
+fate-filter-drawgrid-expr: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),drawgrid=w=iw/4:h=ih/4:t=max(1\,ih/24):x=-iw/8:y=-ih/8:c=green"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ESTDIF) += fate-filter-estdif-parity-bff fate-filter-estdif-frame-yuv444p10le
+fate-filter-estdif-parity-bff: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),estdif=parity=bff"
+fate-filter-estdif-frame-yuv444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p10),estdif=mode=frame,scale" -pix_fmt yuv444p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT EQ) += fate-filter-eq
+fate-filter-eq: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p),eq=contrast=1.3:brightness=0.1:saturation=1.5:gamma=1.4"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT EXPOSURE) += fate-filter-exposure
+fate-filter-exposure: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrpf32),exposure=exposure=1:black=-0.05,scale=flags=accurate_rnd+bitexact,format=gbrp"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT EXTRACTPLANES) += fate-filter-extractplanes-gb-rgba64le
+fate-filter-extractplanes-gb-rgba64le: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba64le),extractplanes=g+b"
+
+ENTROPY_METADATA_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER \
+                        FORMAT_FILTER GEQ_FILTER ENTROPY_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(ENTROPY_METADATA_DEPS)) += fate-filter-metadata-entropy
+# power-of-two probabilities keep the sums exact. V keeps its normal entropy
+# in frame 1 while its diff entropy rises
+fate-filter-metadata-entropy: CMD = run $(FILTER_METADATA_COMMAND) "nullsrc=s=8x8:r=5:d=0.4,format=yuv420p,geq=lum=16+32*mod(X\,2):cb=64+if(lt(X\,2)\,0\,X-1)*2:cr=128+X*(N+1),entropy,entropy=mode=diff"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FADE) += $(addprefix fate-filter-fade-, color-rgb24 time-yuv420p in-yuv444p10le alpha-yuva420p alpha-yuva444p10le)
+fate-filter-fade-color-rgb24: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24,,1),fade=in:1:3:color=0xc08040"
+fate-filter-fade-time-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1),fade=st=0.2:d=0.4"
+fate-filter-fade-in-yuv444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p10,,1),fade=in:1:3,scale" -pix_fmt yuv444p10le
+fate-filter-fade-alpha-yuva420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p,,1),fade=in:1:3:alpha=1"
+fate-filter-fade-alpha-yuva444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva444p10,,1),fade=in:1:3:alpha=1,scale" -pix_fmt yuva444p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FFTDNOIZ) += fate-filter-fftdnoiz fate-filter-fftdnoiz-slice fate-filter-fftdnoiz-planes
+fate-filter-fftdnoiz:       CMD = framecrc -filter_complex_threads 1 -lavfi "$(call FATE_TSRC2,yuv420p),fftdnoiz=sigma=20"
+fate-filter-fftdnoiz-slice: CMD = framecrc -filter_complex_threads 3 -lavfi "$(call FATE_TSRC2,yuv420p),fftdnoiz=sigma=20"
+fate-filter-fftdnoiz-slice: REF = $(SRC_PATH)/tests/ref/fate/filter-fftdnoiz
+fate-filter-fftdnoiz-planes: CMD = framecrc -filter_complex_threads 1 -lavfi "$(call FATE_TSRC2,yuv420p),fftdnoiz=sigma=20:planes=2"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FFTDNOIZ) += fate-filter-fftdnoiz-temporal
+fate-filter-fftdnoiz-temporal: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),fftdnoiz=sigma=20:prev=1:next=1:overlap=0.7:block=16"
+
+# ramps padded to [a,b,c,b] have no Nyquist term, so the output is
+# gray10 120+144*X+48*Y+16*N, Y 26+4*N, U 36+4*X, V 94+12*X+4*Y
+FFTFILT_WEIGHT = if(eq(X+Y\,0)\,0.5\,if(eq(Y\,0)\,0.75\,0.25))
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE FFTFILT) += fate-filter-fftfilt-gray10le
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ FFTFILT) += fate-filter-fftfilt-yuv420p
+fate-filter-fftfilt-gray10le: CMD = framecrc -lavfi "nullsrc=s=3x3:r=5:d=0.4,format=gray10,geq=lum=200+192*X+192*Y+32*N,fftfilt=dc_Y=5:weight_Y=$(FFTFILT_WEIGHT),scale" -pix_fmt gray10le
+fate-filter-fftfilt-yuv420p: CMD = framecrc -lavfi "nullsrc=s=6x6:r=5:d=0.4,format=yuv420p,geq=lum=32+8*N:cb=64+16*X:cr=128+16*X+16*Y,fftfilt=dc_Y=10:dc_U=20:dc_V=30:weight_Y=0.5:weight_U=0.25:weight_V=$(FFTFILT_WEIGHT)"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TELECINE FIELDMATCH) += fate-filter-fieldmatch-band-bff fate-filter-fieldmatch-pcn-bottom
+fate-filter-fieldmatch-band-bff: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1),telecine,fieldmatch=mchroma=0:y0=10:y1=30:order=bff"
+fate-filter-fieldmatch-pcn-bottom: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),telecine,fieldmatch=field=bottom:mode=pcn"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TELECINE SPLIT NEGATE FIELDMATCH) += fate-filter-fieldmatch-ppsrc
+fate-filter-fieldmatch-ppsrc: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1),telecine,split[a][b];[a]negate=enable=lt(n\,2)[m];[m][b]fieldmatch=ppsrc=1:mode=pcn_ub" -frames:v 4
+
+FATE_FLOODFILL_YUV = $(addprefix fate-filter-floodfill-, yuv444p yuv444p10le yuva444p yuva444p10le)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FLOODFILL) += fate-filter-floodfill-gray fate-filter-floodfill-gray10le
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE FLOODFILL) += $(FATE_FLOODFILL_YUV)
+fate-filter-floodfill-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-floodfill-%: FLOODFILL_SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
+# each border around the seed differs in one component only, by 256 in
+# 10-bit to catch comparisons of the low 8 bits
+$(FATE_FLOODFILL_YUV): FLOODFILL_SRC = nullsrc=s=64x48:r=5:d=0.4,format=$(call FATE_NE,$(FMT)),geq=lum=64+N+$(FLOODFILL_STEP)*eq(Y\,8):cb=100+$(FLOODFILL_STEP)*eq(Y\,39):cr=180+$(FLOODFILL_STEP)*eq(X\,12)$(FLOODFILL_ALPHA)
+fate-filter-floodfill-yuv444p fate-filter-floodfill-yuva444p: FLOODFILL_STEP = 32
+fate-filter-floodfill-yuv444p10le fate-filter-floodfill-yuva444p10le: FLOODFILL_STEP = 256
+fate-filter-floodfill-yuva444p fate-filter-floodfill-yuva444p10le: FLOODFILL_ALPHA = :a=192+$(FLOODFILL_STEP)*eq(X\,51)
+fate-filter-floodfill-%: CMD = framecrc -lavfi "$(FLOODFILL_SRC),floodfill=$(FLOODFILL_ARGS),scale" -pix_fmt $(FMT)
+fate-filter-floodfill-gray: FLOODFILL_ARGS = x=2:y=2:s0=-1:d0=200
+fate-filter-floodfill-gray10le: FLOODFILL_ARGS = x=2:y=2:s0=-1:d0=700
+fate-filter-floodfill-yuv444p: FLOODFILL_ARGS = x=36:y=32:s0=-1:s1=-1:s2=-1:d0=200:d1=64:d2=128
+fate-filter-floodfill-yuv444p10le: FLOODFILL_ARGS = x=36:y=32:s0=-1:s1=-1:s2=-1:d0=700:d1=64:d2=128
+fate-filter-floodfill-yuva444p: FLOODFILL_ARGS = x=36:y=32:s0=-1:s1=-1:s2=-1:s3=-1:d0=200:d1=64:d2=128:d3=32
+fate-filter-floodfill-yuva444p10le: FLOODFILL_ARGS = x=36:y=32:s0=-1:s1=-1:s2=-1:s3=-1:d0=700:d1=64:d2=128:d3=32
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
+fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
+fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
+fate-filter-framepack-columns-yuv420p16le: CMD = framecrc -lavfi "$(LEFT)[a];$(RIGHT)[b];[a][b]framepack=columns,scale" -pix_fmt yuv420p16le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT GBLUR) += fate-filter-gblur-horizontal-gbrap16le fate-filter-gblur-anisotropic-yuv420p
+fate-filter-gblur-horizontal-gbrap16le: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrap16,64x32),gblur=sigma=1:sigmaV=0:planes=1,scale" -pix_fmt gbrap16le
+fate-filter-gblur-anisotropic-yuv420p:   CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,64x32),gblur=sigma=2:sigmaV=1:planes=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT GEQ) += $(addprefix fate-filter-geq-, bilinear-gbrap16le nearest-yuv420p)
+FATE_GEQ_MEAN = (psum(X+1\,Y+1)-psum(X-2\,Y+1)-psum(X+1\,Y-2)+psum(X-2\,Y-2))/9
+fate-filter-geq-bilinear-gbrap16le: SRC = testsrc2=s=64x48:r=5:d=0.4:alpha=128,format=gbrap16le,scale,format=gbrap16
+fate-filter-geq-bilinear-gbrap16le: CMD = framecrc -lavfi "$(SRC),geq=r=$(FATE_GEQ_MEAN):g=p(X+0.5\,Y):a=p(W-1-X\,Y),scale" -pix_fmt gbrap16le
+fate-filter-geq-nearest-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),geq=lum=$(FATE_GEQ_MEAN):cb=p(X+0.5\,Y):i=nearest"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HISTOGRAM) += fate-filter-histogram-coloronwhite-gbrap12le
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT THISTOGRAM) += fate-filter-thistogram-picture-yuv420p10le
+fate-filter-histogram-coloronwhite-gbrap12le: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrap12),histogram=colors_mode=coloronwhite:level_height=50:components=1,format=gbrap12,scale" -pix_fmt gbrap12le
+fate-filter-thistogram-picture-yuv420p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p10),thistogram=width=2:slide=picture:envelope=1:components=1,format=yuva444p10,scale" -pix_fmt yuva444p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HQDN3D) += fate-filter-hqdn3d-yuv422p12le
+fate-filter-hqdn3d-yuv422p12le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv422p12),hqdn3d=6:4:8:6,scale" -pix_fmt yuv422p12le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HUE) += fate-filter-hue-clip-yuva420p10le
+fate-filter-hue-clip-yuva420p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p10),hue=H=PI/2:b=9+2*n:s=9+2*n,scale" -pix_fmt yuva420p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HUESATURATION) += $(addprefix fate-filter-huesaturation-, lightness-rgba64le selected-rgb24)
+fate-filter-huesaturation-lightness-rgba64le: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba64),huesaturation=hue=30:colors=r+y+g:lightness=1:saturation=0.25,scale" -pix_fmt rgba64le
+fate-filter-huesaturation-selected-rgb24: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24),huesaturation=hue=30:colors=c+b+m:saturation=0.25"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HYSTERESIS HFLIP) += fate-filter-hysteresis-planes
+fate-filter-hysteresis-planes: SRC = $(call FATE_TSRC2,yuv420p)
+fate-filter-hysteresis-planes: CMD = framecrc -lavfi "$(SRC)[a];$(SRC),hflip[b];[a][b]hysteresis=threshold=96:planes=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CROP LENSCORRECTION) += fate-filter-lenscorrection-nearest-yuv420p
+fate-filter-lenscorrection-nearest-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),crop=61:47:0:0:exact=1,lenscorrection=cx=0.375:cy=0.625:k1=0.25:k2=0.125:fc=red"
+
+# full-range ramps tagged limited, so the selected planes come out clipped to the limited range
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SETPARAMS LIMITER) += fate-filter-limiter-auto-yuva444p
+fate-filter-limiter-auto-yuva444p: CMD = framecrc -lavfi "nullsrc=s=261x9:r=1:d=1,format=yuva444p,geq=lum=mod(X+29*Y\,256):cb=255-mod(X+13*Y\,256):cr=mod(3*X+7*Y\,256):a=mod(X+101*Y\,256),setparams=range=limited,limiter=min=auto:max=auto"
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SETPARAMS LIMITER SCALE) += fate-filter-limiter-auto-planes-yuv444p16le
+fate-filter-limiter-auto-planes-yuv444p16le: CMD = framecrc -lavfi "nullsrc=s=261x9:r=1:d=1,format=yuv444p16,geq=lum=mod(257*X+1009*Y\,65536):cb=mod(263*X+4099*Y\,65536):cr=65535-mod(251*X+2003*Y\,65536),setparams=range=limited,limiter=min=auto:max=auto:planes=5,scale" -pix_fmt yuv444p16le
+
+# red has every 8-bit code, green and blue are sub-ranges with other sums, so a swapped plane changes the crc
+LUT3D_RAMP = nullsrc=s=256x1:r=1:d=1,format=gbrp,geq=r=X:g=floor(X/2):b=255-floor(X/4)
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE LUT1D) += fate-filter-lut1d-cosine-rgb24
+fate-filter-lut1d-cosine-rgb24: CMD = framecrc -lavfi "$(LUT3D_RAMP),scale=flags=accurate_rnd+bitexact,format=rgb24,lut1d=interp=cosine"
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ LUT3D) += fate-filter-lut3d-nearest-gbrp
+fate-filter-lut3d-nearest-gbrp: CMD = framecrc -lavfi "$(LUT3D_RAMP),lut3d=interp=nearest"
+
+# the CLUT is a 4x4x4 negative and the codes are its entries, so the output is the negated input
+FATE_FILTER_HALDCLUT-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE HALDCLUT) += $(addprefix fate-filter-haldclut-, gbrp gbrp16le)
+fate-filter-haldclut-gbrp: STEP = 85
+fate-filter-haldclut-gbrp16le: STEP = 21845
+fate-filter-haldclut-%: FMT = $(@:fate-filter-haldclut-%=%)
+fate-filter-haldclut-%: CMD = framecrc -lavfi "nullsrc=s=4x4:r=1:d=1,format=$(call FATE_NE,$(FMT)),geq=r=$(STEP)*X:g=$(STEP)*gte(Y\,3):b=$(STEP)*gte(X+Y\,3)[a];nullsrc=s=8x8:r=1:d=1,format=$(call FATE_NE,$(FMT)),geq=r=$(STEP)*(3-mod(X\,4)):g=$(STEP)*(3-floor(X/4)-2*mod(Y\,2)):b=$(STEP)*(3-floor(Y/2))[b];[a][b]haldclut=interp=nearest,scale" -pix_fmt $(FMT)
+FATE_FILTER-yes += $(FATE_FILTER_HALDCLUT-yes)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
+fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT FPS NEGATE DECIMATE) += fate-filter-decimate-ppsrc-fps
+fate-filter-decimate-ppsrc-fps: CMD = framecrc -lavfi "testsrc2=s=160x120:r=10:d=0.3,format=yuv420p,fps=30[a];testsrc2=s=160x120:r=30:d=0.3,format=yuv420p,negate[b];[a][b]decimate=cycle=3:ppsrc=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE DECIMATE) += fate-filter-decimate-ppsrc-short
+fate-filter-decimate-ppsrc-short: CMD = framecrc -lavfi "testsrc2=s=160x120:r=30:d=0.5,format=yuv420p[a];testsrc2=s=160x120:r=30:d=0.3,format=yuv420p,negate[b];[a][b]decimate=cycle=3:ppsrc=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT VIGNETTE) += fate-filter-vignette-backward-yuv444p fate-filter-vignette-backward-rgb24
+fate-filter-vignette-backward-%: CMD = framecrc -lavfi testsrc2=s=64x64:r=1:d=1,format=$(@:fate-filter-vignette-backward-%=%),vignette=a=0:x0=0:y0=0:mode=backward -pix_fmt $(@:fate-filter-vignette-backward-%=%)
+
+# a full-scale negative sample every other 48 samples, for heights where the
+# row of the previous sample does not fit into 16 bits (p2p) and where the
+# centered line of a -32768 sample is one row longer than the height (cline)
+FATE_FILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE SHOWWAVES, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-filter-showwaves-p2p-tall fate-filter-showwaves-cline-tall
+fate-filter-showwaves-p2p-tall:   CMD = framecrc -auto_conversion_filters -f lavfi -i "aevalsrc=-lt(mod(n\,96)\,48):s=48000:d=0.08,showwaves=s=8x32768:mode=p2p" -frames:v 2
+fate-filter-showwaves-cline-tall: CMD = framecrc -auto_conversion_filters -f lavfi -i "aevalsrc=-lt(mod(n\,96)\,48):s=48000:d=0.08,showwaves=s=64x16384:mode=cline" -frames:v 2
+
+# the volume colors and the opaque background differ in the two byte orders
+FATE_FILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE SHOWVOLUME) += fate-filter-showvolume-h fate-filter-showvolume-v
+fate-filter-showvolume-%: CMD = framecrc -lavfi "aevalsrc=(3-floor(n/320))/8|(3-floor(n/320))/16:s=8000:d=0.12,aresample,showvolume=w=80:h=4:f=0:p=1:o=$(call FATE_TARGET_WORD,4)"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS MPDECIMATE) += fate-filter-mpdecimate
+fate-filter-mpdecimate: CMD = framecrc -lavfi testsrc2=r=2:d=10,fps=3,mpdecimate -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS MPDECIMATE) += fate-filter-mpdecimate-keep
+fate-filter-mpdecimate-keep: CMD = framecrc -lavfi testsrc2=r=2:d=5,fps=4,mpdecimate=keep=3 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS MPDECIMATE) += fate-filter-mpdecimate-keep1
+fate-filter-mpdecimate-keep1: CMD = framecrc -lavfi testsrc2=r=2:d=5,fps=8,mpdecimate=keep=1 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS MPDECIMATE) += fate-filter-mpdecimate-maxdrop-pos
+fate-filter-mpdecimate-maxdrop-pos: CMD = framecrc -lavfi testsrc2=r=1:d=5,fps=10,mpdecimate=max=3 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS MPDECIMATE) += fate-filter-mpdecimate-maxdrop-neg
+fate-filter-mpdecimate-maxdrop-neg: CMD = framecrc -lavfi testsrc2=r=1:d=5,fps=10,mpdecimate=max=-3 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS MPDECIMATE) += fate-filter-mpdecimate-mode-1
+fate-filter-mpdecimate-mode-1: CMD = framecrc -lavfi testsrc2=r=4:d=5,fps=5,mpdecimate=mode=1 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS MPDECIMATE) += fate-filter-mpdecimate-mode-1-min-3
+fate-filter-mpdecimate-mode-1-min-3: CMD = framecrc -lavfi testsrc2=r=2:d=7,fps=7,mpdecimate=mode=1:min=3 -pix_fmt yuv420p
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS FORMAT SCALE MPDECIMATE) += fate-filter-mpdecimate-yuv422p10le
+fate-filter-mpdecimate-yuv422p10le: CMD = framecrc -lavfi testsrc2=r=2:d=10,fps=3,format=yuv422p10le,scale,mpdecimate,scale -pix_fmt yuv422p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS FORMAT SCALE MPDECIMATE) += fate-filter-mpdecimate-yuv444p16le
+fate-filter-mpdecimate-yuv444p16le: CMD = framecrc -lavfi testsrc2=r=2:d=7,fps=7,format=yuv444p16le,scale,mpdecimate=mode=1:min=3,scale -pix_fmt yuv444p16le
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC SCALE FORMAT GEQ MPDECIMATE) += fate-filter-mpdecimate-hi-10bit
+fate-filter-mpdecimate-hi-10bit: CMD = framecrc -lavfi nullsrc=s=32x16:r=1:d=6,scale,format=yuv444p10,geq=lum=400+24*N:cb=512:cr=512,mpdecimate=hi=768:lo=2147483647,scale -pix_fmt yuv444p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC SCALE FORMAT GEQ MPDECIMATE) += fate-filter-mpdecimate-lo-10bit
+fate-filter-mpdecimate-lo-10bit: CMD = framecrc -lavfi nullsrc=s=32x16:r=1:d=6,scale,format=yuv444p10,geq=lum=400+20*N:cb=512:cr=512,mpdecimate=hi=2147483647:lo=320,scale -pix_fmt yuv444p10le
+
+FATE_FILTER-$(call FILTERFRAMECRC, FPS TESTSRC2) += $(addprefix fate-filter-fps-, up up-round-down up-round-up down down-round-down down-round-up down-eof-pass start-drop start-fill single)
+fate-filter-fps-up: CMD = framecrc -lavfi testsrc2=r=3:d=2,fps=7
+fate-filter-fps-up-round-down: CMD = framecrc -lavfi testsrc2=r=3:d=2,fps=7:round=down
+fate-filter-fps-up-round-up: CMD = framecrc -lavfi testsrc2=r=3:d=2,fps=7:round=up
+fate-filter-fps-down: CMD = framecrc -lavfi testsrc2=r=7:d=3.5,fps=3
+fate-filter-fps-down-round-down: CMD = framecrc -lavfi testsrc2=r=7:d=3.5,fps=3:round=down
+fate-filter-fps-down-round-up: CMD = framecrc -lavfi testsrc2=r=7:d=3.5,fps=3:round=up
+fate-filter-fps-down-eof-pass: CMD = framecrc -lavfi testsrc2=r=7:d=3.5,fps=3:eof_action=pass
+fate-filter-fps-start-drop: CMD = framecrc -lavfi testsrc2=r=7:d=3.5,fps=3:start_time=1.5
+fate-filter-fps-start-fill: CMD = framecrc -lavfi testsrc2=r=7:d=1.5,setpts=PTS+14,fps=3:start_time=1.5
+fate-filter-fps-single: CMD = framecrc -lavfi testsrc2=s=16x16:r=25:d=0.04,fps=1
+
+FATE_FILTER-$(call FILTERFRAMECRC, FPS TESTSRC2 SETPTS) += fate-filter-fps-single-before-start fate-filter-fps-single-end-at-start fate-filter-fps-single-zero-duration
+fate-filter-fps-single-before-start: CMD = framecrc -lavfi testsrc2=s=16x16:r=25:d=0.04,setpts=PTS-2,fps=1:start_time=0
+fate-filter-fps-single-end-at-start: CMD = framecrc -lavfi testsrc2=s=16x16:r=25:d=0.04,setpts=PTS-1,fps=1:start_time=0
+fate-filter-fps-single-zero-duration: CMD = framecrc -lavfi testsrc2=s=16x16:r=25:d=0.04,setpts=0:strip_fps=1,fps=1:start_time=0
+fate-filter-fps-single-zero-duration: REF = $(SRC_PATH)/tests/ref/fate/filter-fps-single
+
+FATE_FILTER-$(call FILTERFRAMECRC, FPS TESTSRC2 SETPTS SETTB) += fate-filter-fps-single-cross-start
+fate-filter-fps-single-cross-start: CMD = framecrc -lavfi testsrc2=s=16x16:r=25/2:d=0.08,settb=1/25,setpts=PTS-1,fps=1:start_time=0
+fate-filter-fps-single-cross-start: REF = $(SRC_PATH)/tests/ref/fate/filter-fps-single
+
+FATE_LIBAVFILTER-yes += fate-filter-drawutils
+fate-filter-drawutils: libavfilter/tests/drawutils$(EXESUF)
+fate-filter-drawutils: CMD = run libavfilter/tests/drawutils$(EXESUF)
+
+FATE_LIBAVFILTER-$(CONFIG_NLMEANS_FILTER) += fate-filter-nlmeans-integral
+fate-filter-nlmeans-integral: libavfilter/tests/integral$(EXESUF)
+fate-filter-nlmeans-integral: CMD = run libavfilter/tests/integral$(EXESUF)
+fate-filter-nlmeans-integral: CMP = null
+
+DRAWVG_SCRIPT_ALL = $(SRC_PATH)/tests/ref/lavf/drawvg.all
+
+FATE_FILTER-$(CONFIG_DRAWVG_FILTER) += fate-filter-drawvg-interpreter
+fate-filter-drawvg-interpreter: $(DRAWVG_SCRIPT_ALL)
+fate-filter-drawvg-interpreter: libavfilter/tests/drawvg$(EXESUF)
+fate-filter-drawvg-interpreter: CMD = run libavfilter/tests/drawvg$(EXESUF) $(DRAWVG_SCRIPT_ALL)
+
+FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, FPS SCALE, MOV, QTRLE) += fate-filter-fps-cfr fate-filter-fps
+fate-filter-fps-cfr: CMD = framecrc -auto_conversion_filters -i $(TARGET_SAMPLES)/qtrle/apple-animation-variable-fps-bug.mov -r 30 -fps_mode cfr -pix_fmt yuv420p
+fate-filter-fps:     CMD = framecrc -auto_conversion_filters -i $(TARGET_SAMPLES)/qtrle/apple-animation-variable-fps-bug.mov -vf fps=30 -pix_fmt yuv420p
+
+FATE_FILTER_SAMPLES-$(call FILTERFRAMECRC, TESTSRC2 FSYNC) += fate-filter-fsync-up fate-filter-fsync-down
+fate-filter-fsync-up: tests/data/maps/fsync-up
+fate-filter-fsync-up: CMD = framecrc -lavfi testsrc2=r=25:d=1,fsync=f=tests/data/maps/fsync-up
+fate-filter-fsync-down: tests/data/maps/fsync-down
+fate-filter-fsync-down: CMD = framecrc -lavfi testsrc2=r=25:d=1,fsync=f=tests/data/maps/fsync-down
+
+FATE_FILTER_ALPHAEXTRACT_ALPHAMERGE := $(addprefix fate-filter-alphaextract_alphamerge_, rgb yuv)
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, SCALE_FILTER FORMAT_FILTER SPLIT_FILTER ALPHAEXTRACT_FILTER ALPHAMERGE_FILTER) += $(FATE_FILTER_ALPHAEXTRACT_ALPHAMERGE)
+$(FATE_FILTER_ALPHAEXTRACT_ALPHAMERGE): fate-filter-alphaextract_alphamerge_%: tests/data/filtergraphs/alphamerge_alphaextract_%
+$(FATE_FILTER_ALPHAEXTRACT_ALPHAMERGE): CMD = framecrc -auto_conversion_filters -c:v pgmyuv -i $(SRC) -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/alphamerge_alphaextract$(@:fate-filter-alphaextract_alphamerge%=%)
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_CROP_FILTER) += fate-filter-crop
+fate-filter-crop: CMD = video_filter "crop=iw-100:ih-100:100:100"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, CROP_FILTER SCALE_FILTER) += fate-filter-crop_scale
+fate-filter-crop_scale: CMD = video_filter "crop=iw-100:ih-100:100:100,scale=w=400:h=-1"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, CROP_FILTER SCALE_FILTER VFLIP_FILTER) += fate-filter-crop_scale_vflip
+fate-filter-crop_scale_vflip: CMD = video_filter "null,null,crop=iw-200:ih-200:200:200,crop=iw-20:ih-20:20:20,scale=w=200:h=200,scale=w=250:h=250,vflip,vflip,null,scale=w=200:h=200,crop=iw-100:ih-100:100:100,vflip,scale=w=200:h=200,null,vflip,crop=iw-100:ih-100:100:100,null"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, CROP_FILTER VFLIP_FILTER) += fate-filter-crop_vflip
+fate-filter-crop_vflip: CMD = video_filter "crop=iw-100:ih-100:100:100,vflip"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_NULL_FILTER) += fate-filter-null
+fate-filter-null: CMD = video_filter "null"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_SCALE_FILTER) += fate-filter-scale200
+fate-filter-scale200: CMD = video_filter "scale=w=200:h=200"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_SCALE_FILTER) += fate-filter-scale500
+fate-filter-scale500: CMD = video_filter "scale=w=500:h=500"
+
+FATE_FILTER_VSYNTH-$(call ALLYES, TESTSRC_FILTER SCALE_FILTER NULLSINK_FILTER FRAMEMD5_MUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-filter-scale2ref_keep_aspect
+fate-filter-scale2ref_keep_aspect: tests/data/filtergraphs/scale2ref_keep_aspect
+fate-filter-scale2ref_keep_aspect: CMD = framemd5 -frames:v 5 -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/scale2ref_keep_aspect -map "[main]"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SCALE) += fate-filter-scalechroma-yuyv422 fate-filter-scalechroma-uyvy422 fate-filter-scalechroma-yuyv422-topleft fate-filter-scalechroma-nv24
+fate-filter-scalechroma-yuyv422: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,scale=flags=accurate_rnd+bitexact,format=yuyv422,scale=in_chroma_loc=left:out_chroma_loc=center:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+fate-filter-scalechroma-uyvy422: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,scale=flags=accurate_rnd+bitexact,format=uyvy422,scale=in_chroma_loc=left:out_chroma_loc=center:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+fate-filter-scalechroma-yuyv422-topleft: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,scale=flags=accurate_rnd+bitexact,format=yuyv422,scale=in_chroma_loc=left:out_chroma_loc=topleft:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+fate-filter-scalechroma-nv24: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,scale=flags=accurate_rnd+bitexact,format=nv24,scale=out_chroma_loc=left:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SCALE) += fate-filter-scalechroma-infer
+fate-filter-scalechroma-infer: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,format=yuv420p,scale=96:80:out_chroma_loc=left:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER FORMAT_FILTER SCALE_FILTER) += fate-filter-scalechroma-infer-noop
+fate-filter-scalechroma-infer-noop: CMD = probe -print_format compact -show_entries frame=chroma_location -f lavfi "testsrc2=s=64x64:r=1:d=1,format=yuv420p,scale=out_chroma_loc=left"
+
+FATE_FILTER_VSYNTH-$(call FILTERDEMDEC, SCALE, RAWVIDEO, RAWVIDEO) += fate-filter-scalechroma
+fate-filter-scalechroma: tests/data/vsynth1.yuv
+fate-filter-scalechroma: CMD = framecrc -flags bitexact -s 352x288 -pix_fmt yuv444p -i $(TARGET_PATH)/tests/data/vsynth1.yuv -pix_fmt yuv420p -sws_flags +bitexact -vf scale=out_chroma_loc=bottomleft
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SCALE, SWSCALE_ALPHA) += fate-filter-scalechroma-alphablend fate-filter-scalechroma-alphablend-scaled
+fate-filter-scalechroma-alphablend: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1:alpha=128,format=yuva420p,scale=in_chroma_loc=topleft:out_chroma_loc=center:alphablend=uniform_color:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+fate-filter-scalechroma-alphablend-scaled: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1:alpha=128,format=yuva420p,scale=96:80:in_chroma_loc=topleft:out_chroma_loc=center:alphablend=uniform_color:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SCALE) += fate-filter-scalechroma-matrix fate-filter-scalechroma-downscale
+fate-filter-scalechroma-matrix: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,format=yuv420p,scale=96:80:in_color_matrix=bt709:out_color_matrix=bt470bg:in_range=tv:out_range=tv:in_chroma_loc=topleft:out_chroma_loc=center:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+fate-filter-scalechroma-downscale: CMD = framecrc -flags bitexact -lavfi testsrc2=s=2048x2048:r=1:d=1,format=yuv420p,scale=8:8:in_chroma_loc=topleft:out_chroma_loc=center:flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SETPARAMS SCALE) += fate-filter-scalechroma-setparams
+fate-filter-scalechroma-setparams: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,format=yuv420p,format=chroma_locations=left,setparams=chroma_location=center,scale=flags=accurate_rnd+bitexact,format=yuv420p -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SCALE) += fate-filter-scalechroma-ref
+fate-filter-scalechroma-ref: CMD = framecrc -flags bitexact -lavfi "testsrc2=s=64x64:r=1:d=1,format=yuv420p,format=chroma_locations=left[m];testsrc2=s=32x48:r=1:d=1,format=yuv420p,format=chroma_locations=center[r];[m][r]scale=w=rw:h=rh:flags=accurate_rnd+bitexact,format=yuv420p" -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SCALE) += fate-filter-scalechroma-untagged fate-filter-scalechroma-untagged-422
+fate-filter-scalechroma-untagged: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,format=yuv420p,scale=96:80:flags=accurate_rnd+bitexact,format=pix_fmts=yuv420p:chroma_locations=left -frames:v 1
+fate-filter-scalechroma-untagged-422: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,format=yuv420p,scale=flags=accurate_rnd+bitexact,format=pix_fmts=yuv422p:chroma_locations=topleft -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SETPARAMS SCALE NOFORMAT) += fate-filter-noformat-chroma
+fate-filter-noformat-chroma: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x64:r=1:d=1,format=yuv420p,setparams=chroma_location=left,scale=flags=accurate_rnd+bitexact,noformat=chroma_locations=left -frames:v 1
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SETPARAMS ZSCALE SCALE, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-filter-zscale-chroma-input-override
+fate-filter-zscale-chroma-input-override: CMD = framecrc -flags bitexact -f lavfi -i testsrc2=s=64x64:r=2:d=2,setparams=chroma_location=left -vf zscale=chromalin=center,format=chroma_locations=center,scale=flags=accurate_rnd+bitexact -frames:v 4
+
+FATE_FILTER-$(call ALLYES, SCALE_FILTER TESTSRC2_FILTER LAVFI_INDEV \
+                           WRAPPED_AVFRAME_DECODER WRAPPED_AVFRAME_ENCODER \
+                           NULL_MUXER) += fate-filter-scale-print-info \
+                                          fate-filter-scale-print-info-sub
+fate-filter-scale-print-info: CMD = run $(FFMPEG) -nostdin -hide_banner -filter_threads 1 -f lavfi -i "testsrc2=s=16x16:d=0.04" -vf "scale=32:32:flags=+print_info:scaler=lanczos" -frames:v 1 -f null -
+fate-filter-scale-print-info: CMP = grep
+fate-filter-scale-print-info: REF = Lanczos scaler
+fate-filter-scale-print-info-sub: CMD = run $(FFMPEG) -nostdin -hide_banner -filter_threads 1 -f lavfi -i "testsrc2=s=16x16:d=0.04" -vf "scale=32:32:flags=bicublin+print_info:scaler_sub=lanczos" -frames:v 1 -f null -
+fate-filter-scale-print-info-sub: CMP = grep
+fate-filter-scale-print-info-sub: REF = bicubic scaler
+
+# Regression test: cascaded scale=...:-2 on extreme aspect ratios could
+# previously produce zero output dimensions, silently accepted by scale
+# filter and potentially hanging downstream encoders (issue #22817).
+# Verify that such invalid dimensions are now rejected explicitly.
+FATE_FILTER-$(call ALLYES, SCALE_FILTER COLOR_FILTER LAVFI_INDEV WRAPPED_AVFRAME_ENCODER NULL_MUXER) += fate-filter-scale-zero-dim
+fate-filter-scale-zero-dim: CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "color=c=red:s=3000x2:d=1" -vf "scale=iw/2:-2,scale=iw/3:-2,scale=iw/2:-2" -f null none
+fate-filter-scale-zero-dim: CMP = null
+
+# output sizes of a 160x90 input, one output stream per case
+FATE_SCALE_SIZE = $(addprefix fate-filter-scale-size-, negative aspect expr)
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SPLIT_FILTER SCALE_FILTER) += $(FATE_SCALE_SIZE)
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SETSAR_FILTER SPLIT_FILTER SCALE_FILTER) += fate-filter-scale-size-sar
+SCALE_SIZE_PROBE = probe -of compact=p=0 -show_entries stream=width,height,sample_aspect_ratio -f lavfi
+# -1 keeps the aspect ratio, -n also rounds to a multiple of n,
+# two negative values keep the input size
+fate-filter-scale-size-negative: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,split=5[a][b][c][d][e];[a]scale=-1:60[out0];[b]scale=-2:60[out1];[c]scale=100:-16[out2];[d]scale=-1:-1[out3];[e]scale=-7:-8[out4]"
+fate-filter-scale-size-aspect: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,split=7[a][b][c][d][e][f][g];[a]scale=100:100:force_original_aspect_ratio=decrease[out0];[b]scale=100:100:force_original_aspect_ratio=decrease:force_divisible_by=16[out1];[c]scale=100:100:force_original_aspect_ratio=increase[out2];[d]scale=100:100:force_original_aspect_ratio=increase:force_divisible_by=16[out3];[e]scale=90:70:force_original_aspect_ratio=decrease:force_divisible_by=4[out4];[f]scale=90:70:force_original_aspect_ratio=increase:force_divisible_by=4[out5];[g]scale=200:50:force_original_aspect_ratio=decrease:force_divisible_by=16[out6]"
+fate-filter-scale-size-expr: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,split=5[a][b][c][d][e];[a]scale=50*a:50[out0];[b]scale=100:ow/2[out1];[c]scale=0:45[out2];[d]scale=iw/hsub:ih/vsub[out3];[e]scale=in_w/2:out_w*2[out4]"
+# reset_sar scales the width by the input sample aspect ratio
+fate-filter-scale-size-sar: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,setsar=4/3,split=5[a][b][c][d][e];[a]scale=-1:90:reset_sar=1[out0];[b]scale=-1:90[out1];[c]scale=-2:45:reset_sar=1[out2];[d]scale=ih*dar:100*sar[out3];[e]scale=100:100:force_original_aspect_ratio=decrease:reset_sar=1[out4]"
+
+# Regression test: for a video narrower than one block and a reduced overlap,
+# dctdnoiz computed a processing width beyond the frame and accessed memory
+# outside of it. Verify that such a video is rejected for both block sizes,
+# and that a video exactly one block wide is still accepted.
+FATE_DCTDNOIZ = fate-filter-dctdnoiz-narrow fate-filter-dctdnoiz-narrow-n4 fate-filter-dctdnoiz-min-width
+FATE_FILTER-$(call ALLYES, DCTDNOIZ_FILTER TESTSRC_FILTER LAVFI_INDEV \
+                           WRAPPED_AVFRAME_DECODER WRAPPED_AVFRAME_ENCODER \
+                           NULL_MUXER) += $(FATE_DCTDNOIZ)
+fate-filter-dctdnoiz-narrow:    CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "testsrc=s=6x64:d=0.04" -vf "dctdnoiz=overlap=4" -f null none
+fate-filter-dctdnoiz-narrow-n4: CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "testsrc=s=12x64:d=0.04" -vf "dctdnoiz=n=4:overlap=8" -f null none
+fate-filter-dctdnoiz-min-width: CMD = run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "testsrc=s=8x64:d=0.04" -vf "dctdnoiz=overlap=4" -f null none
+$(FATE_DCTDNOIZ): CMP = null
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER FORMAT_FILTER SETPARAMS_FILTER ZSCALE_FILTER) += fate-filter-zscale-passthrough
+fate-filter-zscale-passthrough: CMD = probe -print_format compact -show_entries frame=color_primaries,color_transfer -f lavfi "testsrc2=s=64x64:r=2:d=2,format=gbrp,setparams=color_primaries=bt709:color_trc=bt709,zscale=primariesin=bt470bg:primaries=bt470bg:transferin=smpte170m:transfer=smpte170m"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_VFLIP_FILTER) += fate-filter-vflip
+fate-filter-vflip: CMD = video_filter "vflip"
+
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, SCALE_FILTER FORMAT_FILTER COLORLEVELS_FILTER) += fate-filter-colorlevels fate-filter-colorlevels-16
+fate-filter-colorlevels: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,colorlevels -flags +bitexact -sws_flags +accurate_rnd+bitexact
+fate-filter-colorlevels-16: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb48,colorlevels,scale -pix_fmt rgb48le -flags +bitexact -sws_flags +accurate_rnd+bitexact
+
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, SCALE_FILTER FORMAT_FILTER COLORBALANCE_FILTER) += fate-filter-colorbalance fate-filter-colorbalance-gbrap fate-filter-colorbalance-rgba64 fate-filter-colorbalance-gbrap-16
+fate-filter-colorbalance: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,colorbalance=rs=.2 -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 3
+fate-filter-colorbalance-gbrap: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=gbrap,colorbalance=gh=.2 -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 3
+fate-filter-colorbalance-rgba64: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgba64,colorbalance=rm=.2,scale -pix_fmt rgba64le -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 3
+fate-filter-colorbalance-gbrap-16: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=gbrap,colorbalance=bh=.2 -pix_fmt gbrap -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 3
+
+FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, SCALE_FILTER FORMAT_FILTER LATTICEPAL_FILTER) += fate-filter-latticepal fate-filter-latticepal-bayer fate-filter-latticepal-maxcolors fate-filter-latticepal-refine fate-filter-latticepal-residual fate-filter-latticepal-batched
+fate-filter-latticepal: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,latticepal=density=32:dither=floyd_steinberg -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 5
+fate-filter-latticepal-bayer: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,latticepal=density=7:dither=bayer -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 5
+fate-filter-latticepal-maxcolors: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,latticepal=density=32:max_colors=100:dither=none -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 5
+fate-filter-latticepal-refine: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,latticepal=density=32:dither=none:refine=full -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 5
+fate-filter-latticepal-residual: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,latticepal=density=32:dither=bayer:refine=residual -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 5
+fate-filter-latticepal-batched: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf scale,format=rgb24,latticepal=density=32:dither=floyd_steinberg:refine=batched -flags +bitexact -sws_flags +accurate_rnd+bitexact -frames:v 5
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_COLORMATRIX_FILTER) += fate-filter-colormatrix1 fate-filter-colormatrix2
+fate-filter-colormatrix1: CMD = video_filter "colormatrix=bt601:smpte240m,colormatrix=smpte240m:fcc,colormatrix=fcc:bt601,colormatrix=bt601:fcc,colormatrix=fcc:smpte240m,colormatrix=smpte240m:bt709"
+fate-filter-colormatrix2: CMD = video_filter "colormatrix=bt709:fcc,colormatrix=fcc:bt709,colormatrix=bt709:bt601,colormatrix=bt601:bt709,colormatrix=bt709:smpte240m,colormatrix=smpte240m:bt601"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, CROP_FILTER VFLIP_FILTER) += fate-filter-vflip_crop
+fate-filter-vflip_crop: CMD = video_filter "vflip,crop=iw-100:ih-100:100:100"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_VFLIP_FILTER) += fate-filter-vflip_vflip
+fate-filter-vflip_vflip: CMD = video_filter "vflip,vflip"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, SCALE_FILTER FORMAT_FILTER PERMS_FILTER EDGEDETECT_FILTER) += fate-filter-edgedetect fate-filter-edgedetect-colormix
+fate-filter-edgedetect: CMD = video_filter "scale,format=gray,perms=random,edgedetect" -frames:v 20
+fate-filter-edgedetect-colormix: CMD = video_filter "scale,format=gbrp,perms=random,edgedetect=mode=colormix" -frames:v 20
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_MEDIAN_FILTER) += fate-filter-median
+fate-filter-median: CMD = video_filter "median=radius=5"
+
+# Exercise the 16-bit median template (DEPTH=16, BINS=256), whose
+# histogram scratch used to be a ~132 KiB on-stack array.
+FATE_FILTER-$(call FILTERFRAMECRC, MEDIAN TESTSRC2 FORMAT SCALE) += fate-filter-median16
+fate-filter-median16: CMD = framecrc -lavfi "testsrc2=size=64x64:rate=5:duration=1,format=gray16le,scale,format=gray16,median=radius=3,scale" -pix_fmt gray16le -frames:v 5
+
+# chroma width 49 checks that the SSE2 store_slice gets aligned rows
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT FSPP) += fate-filter-fspp-chroma-width
+fate-filter-fspp-chroma-width: CMD = framecrc -lavfi testsrc2=s=98x54:r=5:d=0.4,format=yuv420p,fspp=qp=1
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, PERMS_FILTER HUE_FILTER) += fate-filter-hue1 fate-filter-hue2 fate-filter-hue3
+fate-filter-hue1: CMD = video_filter "perms=random,hue=s=sin(2*PI*t)+1" -frames:v 20
+fate-filter-hue2: CMD = video_filter "perms=random,hue=h=18*n" -frames:v 20
+fate-filter-hue3: CMD = video_filter "perms=random,hue=b=n-10" -frames:v 20
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, SCALE_FILTER FORMAT_FILTER PERMS_FILTER HUE_FILTER) += fate-filter-hue4
+fate-filter-hue4: CMD = video_filter "scale,format=yuv422p10,perms=random,hue=h=18*n:s=n/10,scale" -frames:v 20 -pix_fmt yuv422p10le
+
+FATE_FILTER_VSYNTH-$(call FILTERDEMDEC, IDET, IMAGE2, PGM) += fate-filter-idet
+fate-filter-idet: CMD = framecrc -flags bitexact -idct simple -i $(SRC) -vf idet -frames:v 25 -flags +bitexact
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_PAD_FILTER) += fate-filter-pad
+fate-filter-pad: CMD = video_filter "pad=iw*1.5:ih*1.5:iw*0.3:ih*0.2"
+
+FATE_FILTER_VSYNTH1_MPEG4_QPRD-$(call FILTERDEMDEC, PP7, AVI, MPEG4) += pp7
+fate-filter-pp7: CMD = framecrc -flags bitexact -export_side_data venc_params -idct simple -i $(TARGET_PATH)/tests/data/fate/vsynth1-mpeg4-qprd.avi -frames:v 5 -flags +bitexact -vf "pp7"
+
+FATE_FILTER_VSYNTH1_MPEG4_QPRD-$(call FILTERDEMDEC, SPP, AVI, MPEG4) += spp
+fate-filter-spp: CMD = framecrc -flags bitexact -export_side_data venc_params -idct simple -i $(TARGET_PATH)/tests/data/fate/vsynth1-mpeg4-qprd.avi -frames:v 5 -flags +bitexact -vf "spp=idct=simple:dct=int"
+
+FATE_FILTER-$(call FILTERFRAMECRC, SPP TESTSRC2 FORMAT, SCALE_FILTER) += fate-filter-spp-10bit
+fate-filter-spp-10bit: CMD = framecrc -lavfi testsrc2=s=64x48:r=5:d=0.4,scale=flags=accurate_rnd+bitexact,format=yuv420p10,spp=quality=4:qp=5:idct=simple:dct=int,scale=flags=accurate_rnd+bitexact -pix_fmt yuv420p10le
+
+FATE_FILTER_VSYNTH1_MPEG4_QPRD-$(call FILTERDEMDEC, CODECVIEW, AVI, MPEG4, MPEG4VIDEO_PARSER) += codecview codecview-qp codecview-block codecview-mv_type
+fate-filter-codecview: CMD = framecrc -flags bitexact -idct simple -flags2 +export_mvs -i $(TARGET_PATH)/tests/data/fate/vsynth1-mpeg4-qprd.avi -frames:v 5 -flags +bitexact -vf codecview=mv=pf+bf+bb
+fate-filter-codecview-%: CMD = framecrc -flags bitexact -idct simple $(CODECVIEW_OPTS) -i $(TARGET_PATH)/tests/data/fate/vsynth1-mpeg4-qprd.avi -frames:v $(or $(CODECVIEW_FRAMES),5) -flags +bitexact -vf codecview=$(CODECVIEW_ARGS)
+fate-filter-codecview-qp fate-filter-codecview-block: CODECVIEW_OPTS = -export_side_data venc_params
+fate-filter-codecview-qp fate-filter-codecview-block: CODECVIEW_FRAMES = 1
+fate-filter-codecview-mv_type: CODECVIEW_OPTS = -flags2 +export_mvs
+fate-filter-codecview-qp:      CODECVIEW_ARGS = qp=1
+fate-filter-codecview-block:   CODECVIEW_ARGS = block=1
+fate-filter-codecview-mv_type: CODECVIEW_ARGS = mv_type=fp:frame_type=bf
+
+# The above tests use vsynth1-mpeg4-qprd.avi created by fate-vsynth1-mpeg4-qprd
+# as input. So only add them if all the requirements of fate-vsynth1-mpeg4-qprd
+# are met, add a dependency to the test and ensure that the file is kept.
+FATE_FILTER_VSYNTH1_MPEG4_QPRD := $(if $(filter fate-vsynth1-mpeg4-qprd, $(FATE_VSYNTH1)),$(addprefix fate-filter-, $(FATE_FILTER_VSYNTH1_MPEG4_QPRD-yes)))
+FATE_FILTER_VSYNTH-yes += $(FATE_FILTER_VSYNTH1_MPEG4_QPRD)
+$(FATE_FILTER_VSYNTH1_MPEG4_QPRD): fate-vsynth1-mpeg4-qprd
+fate-vsynth1-mpeg4-qprd: KEEP_FILES ?= 1
+
+FATE_FILTER_VSYNTH-$(call FILTERDEMDEC, SELECT, IMAGE2, PGM) += fate-filter-select
+fate-filter-select: CMD = framecrc -flags bitexact -idct simple -i $(SRC) -vf "select=not(eq(mod(n\,2)\,0)+eq(mod(n\,3)\,0))" -frames:v 25 -flags +bitexact
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_SETDAR_FILTER) += fate-filter-setdar
+fate-filter-setdar: CMD = video_filter "setdar=dar=16/9"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_SETSAR_FILTER) += fate-filter-setsar
+fate-filter-setsar: CMD = video_filter "setsar=sar=16/11"
+
+FATE_STEREO3D := al-sbsl ar-abl abr-mr abr-ml sbsl-abl sbsl-abr sbsl-al sbsl-sbsr
+FATE_STEREO3D := $(addprefix fate-filter-stereo3d-, $(FATE_STEREO3D))
+$(FATE_STEREO3D): CMD = framecrc -c:v pgmyuv -i $(SRC) -frames:v 5 -flags +bitexact -vf stereo3d=$(word 4, $(subst -, ,$(@))):$(word 5, $(subst -, ,$(@)))
+FATE_STEREO3D-$(call FILTERDEMDEC, STEREO3D, IMAGE2, PGMYUV) += $(FATE_STEREO3D)
+
+FATE_STEREO3D_ANAGLYPH := agmc agmd agmg agmh arbg arcc arcd arcg arch argg \
+                          aybc aybd aybg aybh
+FATE_STEREO3D_ANAGLYPH := $(addprefix fate-filter-stereo3d-sbsl-, $(FATE_STEREO3D_ANAGLYPH))
+$(FATE_STEREO3D_ANAGLYPH): CMD = framecrc -c:v pgmyuv -i $(SRC) -frames:v 5 -flags +bitexact -sws_flags +accurate_rnd+bitexact -vf scale,stereo3d=$(word 4, $(subst -, ,$(@))):$(word 5, $(subst -, ,$(@)))
+FATE_STEREO3D-$(call FILTERDEMDEC, SCALE STEREO3D, IMAGE2, PGMYUV) += $(FATE_STEREO3D_ANAGLYPH)
+
+# vflip negates the linesizes, so their sign changes with every frame
+FATE_STEREO3D_LINESIZE := abl-al abr-al
+FATE_STEREO3D_LINESIZE := $(addprefix fate-filter-stereo3d-linesize-, $(FATE_STEREO3D_LINESIZE))
+$(FATE_STEREO3D_LINESIZE): CMD = framecrc -c:v pgmyuv -i $(SRC) -frames:v 5 -flags +bitexact -vf "vflip=enable=mod(n\,2),stereo3d=$(word 5, $(subst -, ,$(@))):$(word 6, $(subst -, ,$(@)))"
+FATE_STEREO3D-$(call FILTERDEMDEC, STEREO3D VFLIP, IMAGE2, PGMYUV) += $(FATE_STEREO3D_LINESIZE)
+
+fate-filter-stereo3d: $(FATE_STEREO3D-yes)
+FATE_FILTER_VSYNTH-yes += $(FATE_STEREO3D-yes)
+
+# vflip makes stereo3d write its output into frames with negative linesize
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 STEREO3D VFLIP) += fate-filter-stereo3d-hdmi-vflip
+fate-filter-stereo3d-hdmi-vflip: CMD = framecrc -lavfi testsrc2=s=64x720:r=5:d=0.4,stereo3d=sbsl:hdmi,vflip -pix_fmt yuv420p
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, SCALE_FILTER THUMBNAIL_FILTER) += fate-filter-thumbnail
+fate-filter-thumbnail: CMD = video_filter "scale,thumbnail=10"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_TILE_FILTER) += fate-filter-tile
+fate-filter-tile: CMD = video_filter "tile=3x3:nb_frames=5:padding=7:margin=2"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_PIXELIZE_FILTER) += fate-filter-pixelize-avg
+fate-filter-pixelize-avg: CMD = video_filter "pixelize=mode=avg"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_PIXELIZE_FILTER) += fate-filter-pixelize-min
+fate-filter-pixelize-min: CMD = video_filter "pixelize=mode=min"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_PIXELIZE_FILTER) += fate-filter-pixelize-max
+fate-filter-pixelize-max: CMD = video_filter "pixelize=mode=max"
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call FRAMECRC,,, TILTANDSHIFT_FILTER) += fate-filter-tiltandshift
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call FRAMECRC,,, SCALE_FILTER TILTANDSHIFT_FILTER) += fate-filter-tiltandshift-410 fate-filter-tiltandshift-422 fate-filter-tiltandshift-444
+fate-filter-tiltandshift: CMD = framecrc -c:v pgmyuv -i $(SRC) -flags +bitexact -vf tiltandshift
+fate-filter-tiltandshift-410: CMD = framecrc -c:v pgmyuv -i $(SRC) -flags +bitexact -vf scale=sws_flags=+accurate_rnd+bitexact,format=yuv410p,tiltandshift
+fate-filter-tiltandshift-422: CMD = framecrc -c:v pgmyuv -i $(SRC) -flags +bitexact -vf scale=sws_flags=+accurate_rnd+bitexact,format=yuv422p,tiltandshift
+fate-filter-tiltandshift-444: CMD = framecrc -c:v pgmyuv -i $(SRC) -flags +bitexact -vf scale=sws_flags=+accurate_rnd+bitexact,format=yuv444p,tiltandshift
+
+DRAWVG_SCRIPT_VIDEO = tests/data/fate/drawvg.video
+$(DRAWVG_SCRIPT_VIDEO): TAG = COPY
+$(DRAWVG_SCRIPT_VIDEO): $(SRC_PATH)/tests/ref/lavf/drawvg.video
+	$(M)cp $< $@
+
+FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_DRAWVG_FILTER) += fate-filter-drawvg-video
+fate-filter-drawvg-video: $(DRAWVG_SCRIPT_VIDEO)
+fate-filter-drawvg-video: CMD = video_filter scale,format=bgr0,drawvg=file=$(DRAWVG_SCRIPT_VIDEO)
+
+tests/pixfmts.mak: TAG = GEN
+tests/pixfmts.mak: ffmpeg$(PROGSSUF)$(EXESUF) | tests
+	$(M)printf "PIXFMTS = " > $@
+	$(Q)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -pix_fmts list 2> /dev/null | awk 'NR > 8 && /^IO/ { printf $$2 " " }' >> $@
+	$(Q)printf "\n" >> $@
+
+RUNNING_PIXFMTS_TESTS := $(filter check fate fate-list fate-filter fate-vfilter fate-filter-pixdesc%,$(MAKECMDGOALS))
+
+ifneq (,$(RUNNING_PIXFMTS_TESTS))
+-include tests/pixfmts.mak
+endif
+
+FATE_FILTER_PIXDESC-$(call VIDEO_FILTER, SCALE FORMAT PIXDESCTEST) += $(addprefix fate-filter-pixdesc-, $(PIXFMTS))
+fate-filter-pixdesc-%: CMD = pixdesc
+
+fate-filter-pixdesc: $(FATE_FILTER_PIXDESC-yes)
+FATE_FILTER_VSYNTH-yes += $(FATE_FILTER_PIXDESC-yes)
+
+
+FATE_FILTER_PIXFMTS-$(CONFIG_COPY_FILTER) += fate-filter-pixfmts-copy
+fate-filter-pixfmts-copy:  CMD = pixfmts
+
+FATE_FILTER_PIXFMTS-$(CONFIG_CROP_FILTER) += fate-filter-pixfmts-crop
+fate-filter-pixfmts-crop:  CMD = pixfmts "100:100:100:100"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_FIELD_FILTER) += fate-filter-pixfmts-field
+fate-filter-pixfmts-field: CMD = pixfmts "bottom"
+
+FATE_FILTER_PIXFMTS-$(call ALLYES, TELECINE_FILTER FIELDMATCH_FILTER) += fate-filter-pixfmts-fieldmatch
+fate-filter-pixfmts-fieldmatch: CMD = pixfmts "" "telecine," 25
+
+FATE_FILTER_PIXFMTS-$(CONFIG_FIELDORDER_FILTER) += fate-filter-pixfmts-fieldorder
+fate-filter-pixfmts-fieldorder: CMD = pixfmts "tff" "setfield=bff,"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_HFLIP_FILTER) += fate-filter-pixfmts-hflip
+fate-filter-pixfmts-hflip: CMD = pixfmts
+
+#FATE_FILTER_PIXFMTS-$(CONFIG_HISTEQ_FILTER) += fate-filter-pixfmts-histeq
+#fate-filter-pixfmts-histeq: CMD = pixfmts "antibanding=strong"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_IL_FILTER) += fate-filter-pixfmts-il
+fate-filter-pixfmts-il:    CMD = pixfmts "luma_mode=d:chroma_mode=d:alpha_mode=d"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_KERNDEINT_FILTER) += fate-filter-pixfmts-kerndeint
+fate-filter-pixfmts-kerndeint: CMD = pixfmts "" "tinterlace=interleave_top,"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_LUT_FILTER) += fate-filter-pixfmts-lut
+fate-filter-pixfmts-lut: CMD = pixfmts "c0=2*val:c1=2*val:c2=val/2:c3=negval+40"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_NULL_FILTER) += fate-filter-pixfmts-null
+fate-filter-pixfmts-null:  CMD = pixfmts
+
+FATE_FILTER_PIXFMTS-$(CONFIG_PAD_FILTER) += fate-filter-pixfmts-pad
+fate-filter-pixfmts-pad:   CMD = pixfmts "500:400:20:20"
+
+FATE_FILTER_PIXFMTS-$(call ALLYES, TELECINE_FILTER PULLUP_FILTER) += fate-filter-pixfmts-pullup
+fate-filter-pixfmts-pullup: CMD = pixfmts "" "telecine," 25
+
+FATE_FILTER_PIXFMTS-$(CONFIG_ROTATE_FILTER) += fate-filter-pixfmts-rotate
+fate-filter-pixfmts-rotate: CMD = pixfmts "2*PI*n/50"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_SCALE_FILTER) += fate-filter-pixfmts-scale
+fate-filter-pixfmts-scale: CMD = pixfmts "200:100"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_SUPER2XSAI_FILTER) += fate-filter-pixfmts-super2xsai
+fate-filter-pixfmts-super2xsai: CMD = pixfmts
+
+FATE_FILTER_PIXFMTS-$(CONFIG_SWAPUV_FILTER) += fate-filter-pixfmts-swapuv
+fate-filter-pixfmts-swapuv: CMD = pixfmts
+
+FATE_FILTER_PIXFMTS-$(CONFIG_TINTERLACE_FILTER) += fate-filter-pixfmts-tinterlace_cvlpf
+fate-filter-pixfmts-tinterlace_cvlpf: CMD = pixfmts "interleave_top:cvlpf"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_TINTERLACE_FILTER) += fate-filter-pixfmts-tinterlace_merge
+fate-filter-pixfmts-tinterlace_merge: CMD = pixfmts "merge"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_TINTERLACE_FILTER) += fate-filter-pixfmts-tinterlace_pad
+fate-filter-pixfmts-tinterlace_pad: CMD = pixfmts "pad"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_TINTERLACE_FILTER) += fate-filter-pixfmts-tinterlace_vlpf
+fate-filter-pixfmts-tinterlace_vlpf: CMD = pixfmts "interleave_top:vlpf"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_TRANSPOSE_FILTER) += fate-filter-pixfmts-transpose
+fate-filter-pixfmts-transpose: CMD = pixfmts "dir=cclock_flip"
+
+FATE_FILTER_PIXFMTS-$(CONFIG_VFLIP_FILTER) += fate-filter-pixfmts-vflip
+fate-filter-pixfmts-vflip: CMD = pixfmts
+
+# pixfmts uses video_filter internally and also adds format and scale filters.
+FATE_FILTER_PIXFMTS := $(if $(call VIDEO_FILTER, FORMAT SCALE),$(FATE_FILTER_PIXFMTS-yes))
+
+$(FATE_FILTER_PIXFMTS): libavfilter/tests/filtfmts$(EXESUF)
+FATE_FILTER_VSYNTH-yes += $(FATE_FILTER_PIXFMTS)
+
+fate-filter-pixfmts: $(FATE_FILTER_PIXFMTS)
+
+FATE_FILTER_VSYNTH-$(call VIDEO_FILTER) += $(FATE_FILTER_VSYNTH_VIDEO_FILTER-yes)
+FATE_FILTER_VSYNTH-$(call FRAMECRC, IMAGE2, PGMYUV) += $(FATE_FILTER_VSYNTH_PGMYUV-yes)
+$(FATE_FILTER_VSYNTH-yes): $(VREF)
+$(FATE_FILTER_VSYNTH-yes): SRC = $(TARGET_PATH)/tests/vsynth1/%02d.pgm
+
+FATE_FFMPEG += $(FATE_FILTER_VSYNTH-yes)
+
+FATE_FILTER_FREI0R-$(call FILTERFRAMECRC, TESTSRC2, FREI0R_FILTER) = fate-filter-frei0r-filter fate-filter-frei0r-filter-unaligned
+fate-filter-frei0r-filter: CMD = framecrc -lavfi "testsrc2=r=1:d=5,frei0r=enable=gte(n\,3):filter_name=distort0r"
+fate-filter-frei0r-filter-unaligned: CMD = framecrc -lavfi "testsrc2=s=328x240:r=1:d=5,frei0r=filter_name=distort0r"
+FATE_FFMPEG += $(FATE_FILTER_FREI0R-yes)
+
+FATE_FILTER_FREI0R_SRC-$(call FILTERFRAMECRC, FREI0R_SRC) = fate-filter-frei0r-source
+fate-filter-frei0r-source: CMD = framecrc -lavfi "frei0r_src=200x200:5:onecol0r:1/2/3" -frames:v 5
+FATE_FFMPEG += $(FATE_FILTER_FREI0R_SRC-yes)
+#
+# Metadata tests
+#
+FILTER_METADATA_COMMAND = ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame=pts:frame_tags -bitexact -f lavfi
+
+SCENEDETECT_DEPS = LAVFI_INDEV MOVIE_FILTER SELECT_FILTER  \
+                   SCALE_FILTER MOV_DEMUXER SVQ3_DECODER ZLIB
+FATE_METADATA_FILTER-$(call ALLYES, $(SCENEDETECT_DEPS)) += fate-filter-metadata-scenedetect
+fate-filter-metadata-scenedetect: SRC = $(TARGET_SAMPLES)/svq3/Vertical400kbit.sorenson3.mov
+fate-filter-metadata-scenedetect: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',select=gt(scene\,.25)"
+
+define FATE_SCENEDETECT_PIXFMT
+FATE_METADATA_FILTER-$$(call ALLYES, $$(SCENEDETECT_DEPS) FORMAT_FILTER) += fate-filter-metadata-scenedetect-$(1)
+fate-filter-metadata-scenedetect-$(1): SRC = $$(TARGET_SAMPLES)/svq3/Vertical400kbit.sorenson3.mov
+fate-filter-metadata-scenedetect-$(1): CMD = run ffprobe$$(PROGSSUF)$$(EXESUF) -of compact=p=0 -show_entries frame=pts,pix_fmt:frame_tags -bitexact -f lavfi "sws_flags=+accurate_rnd+bitexact;movie='$$(SRC)',format=$(1),select=gt(scene\,.25)"
+endef
+
+$(foreach FMT,gray10le rgb48le rgb48be yuv422p10be yuv422p10le yuv444p16le,$(eval $(call FATE_SCENEDETECT_PIXFMT,$(FMT))))
+
+SCDET_DEPS = LAVFI_INDEV MOVIE_FILTER SCDET_FILTER SCALE_FILTER \
+                   MOV_DEMUXER SVQ3_DECODER ZLIB
+FATE_METADATA_FILTER-$(call ALLYES, $(SCDET_DEPS)) += fate-filter-metadata-scdet
+fate-filter-metadata-scdet: SRC = $(TARGET_SAMPLES)/svq3/Vertical400kbit.sorenson3.mov
+fate-filter-metadata-scdet: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',scdet=s=1"
+
+CROPDETECT_DEPS = LAVFI_INDEV MOVIE_FILTER MOVIE_FILTER MESTIMATE_FILTER CROPDETECT_FILTER \
+                  SCALE_FILTER MOV_DEMUXER H264_DECODER
+FATE_METADATA_FILTER-$(call ALLYES, $(CROPDETECT_DEPS)) += fate-filter-metadata-cropdetect
+fate-filter-metadata-cropdetect: SRC = $(TARGET_SAMPLES)/filter/cropdetect.mp4
+fate-filter-metadata-cropdetect: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',cropdetect=max_outliers=3"
+FATE_METADATA_FILTER-$(call ALLYES, $(CROPDETECT_DEPS) MPEG4_DECODER) += fate-filter-metadata-cropdetect1
+fate-filter-metadata-cropdetect1: SRC = $(TARGET_SAMPLES)/filter/cropdetect1.mp4
+fate-filter-metadata-cropdetect1: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',mestimate,cropdetect=mode=mvedges,metadata=mode=print"
+FATE_METADATA_FILTER-$(call ALLYES, $(CROPDETECT_DEPS)) += fate-filter-metadata-cropdetect2
+fate-filter-metadata-cropdetect2: SRC = $(TARGET_SAMPLES)/filter/cropdetect2.mp4
+fate-filter-metadata-cropdetect2: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',mestimate,cropdetect=mode=mvedges,metadata=mode=print"
+
+IDET_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER WEAVE_FILTER CONCAT_FILTER CROP_FILTER FORMAT_FILTER SCALE_FILTER IDET_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(IDET_DEPS)) += fate-filter-metadata-idet
+fate-filter-metadata-idet: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=720x288:r=50:d=0.4,weave[a];testsrc2=s=720x288:r=50:d=0.4,weave=bottom[b];testsrc2=s=720x576:r=25:d=0.4[c];[a][b][c]concat=n=3,format=yuv422p10le,crop=720:575:0:0,format=yuv422p10,idet"
+
+CORR_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER FORMAT_FILTER CORR_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(CORR_DEPS) TESTSRC2_FILTER SCALE_FILTER NEGATE_FILTER) += $(addprefix fate-filter-metadata-corr-, gbrp yuv444p16)
+FATE_FILTER_FFPROBE-$(call ALLYES, $(CORR_DEPS) NULLSRC_FILTER GEQ_FILTER) += fate-filter-metadata-corr-gray
+fate-filter-metadata-corr-%: CMD = run $(FILTER_METADATA_COMMAND) "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5))[a];$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5)),negate$(NEG)[b];[a][b]corr"
+fate-filter-metadata-corr-gbrp: NEG = =components=r
+# 2 then 6 of 8 rows flipped in the second input, for correlations of 0.5 and -0.5
+CORR_GRAY_SRC = nullsrc=s=8x8:r=5:d=0.4,format=gray
+fate-filter-metadata-corr-gray: CMD = run $(FILTER_METADATA_COMMAND) "$(CORR_GRAY_SRC),geq=lum=255*mod(X\,2)[a];$(CORR_GRAY_SRC),geq=lum=255*mod(X+lt(Y\,2+4*N)\,2)[b];[a][b]corr"
+
+FREEZEDETECT_DEPS = LAVFI_INDEV MPTESTSRC_FILTER SCALE_FILTER FREEZEDETECT_FILTER
+FATE_METADATA_FILTER-$(call ALLYES, $(FREEZEDETECT_DEPS)) += fate-filter-metadata-freezedetect
+fate-filter-metadata-freezedetect: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;mptestsrc=r=25:d=10:m=51,freezedetect"
+
+SIGNALSTATS_DEPS = LAVFI_INDEV COLOR_FILTER SCALE_FILTER SIGNALSTATS_FILTER
+FATE_METADATA_FILTER-$(call ALLYES, $(SIGNALSTATS_DEPS)) += fate-filter-metadata-signalstats-yuv420p fate-filter-metadata-signalstats-yuv420p10
+fate-filter-metadata-signalstats-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=white:duration=1:r=1,signalstats"
+fate-filter-metadata-signalstats-yuv420p10: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=white:duration=1:r=1,format=yuv420p10le,signalstats"
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER FORMAT_FILTER GEQ_FILTER SIGNALSTATS_FILTER) += fate-filter-metadata-signalstats-tout fate-filter-metadata-signalstats-tout10 fate-filter-metadata-signalstats-tout16
+fate-filter-metadata-signalstats-tout: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -bitexact -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p,geq=lum=40+2*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,8\,7):cb=128:cr=128,signalstats=stat=tout"
+fate-filter-metadata-signalstats-tout10: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -bitexact -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p10,geq=lum=160+8*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,32\,31):cb=512:cr=512,signalstats=stat=tout"
+fate-filter-metadata-signalstats-tout16: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -bitexact -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p16,geq=lum=10240+512*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,2048\,2047):cb=32768:cr=32768,signalstats=stat=tout"
+
+SILENCEDETECT_DEPS = LAVFI_INDEV AMOVIE_FILTER TTA_DEMUXER TTA_DECODER SILENCEDETECT_FILTER
+FATE_METADATA_FILTER-$(call ALLYES, $(SILENCEDETECT_DEPS)) += fate-filter-metadata-silencedetect
+fate-filter-metadata-silencedetect: SRC = $(TARGET_SAMPLES)/lossless-audio/inside.tta
+fate-filter-metadata-silencedetect: CMD = run $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',silencedetect=n=-33.5dB:d=0.2"
+
+EBUR128_METADATA_DEPS = LAVFI_INDEV AMOVIE_FILTER FLAC_DEMUXER FLAC_DECODER ARESAMPLE_FILTER EBUR128_FILTER
+FATE_METADATA_FILTER-$(call ALLYES, $(EBUR128_METADATA_DEPS)) += fate-filter-metadata-ebur128
+fate-filter-metadata-ebur128: SRC = $(TARGET_SAMPLES)/filter/seq-3341-7_seq-3342-5-24bit.flac
+fate-filter-metadata-ebur128: CMD = run $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',ebur128=peak=sample:metadata=1"
+
+EBUR128_HEIGHT_DEPS = FFPROBE LAVFI_INDEV AEVALSRC_FILTER ARESAMPLE_FILTER EBUR128_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(EBUR128_HEIGHT_DEPS)) += fate-filter-metadata-ebur128-height
+fate-filter-metadata-ebur128-height: CMD = run $(FILTER_METADATA_COMMAND) "aevalsrc=0.12589*sin(2*PI*997*t):channel_layout=TBL:sample_rate=48000:duration=0.4,ebur128=metadata=1"
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER BBOX_FILTER) += fate-filter-metadata-bbox-yuv420p
+fate-filter-metadata-bbox-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.2,bbox=min_val=100"
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER FORMAT_FILTER SCALE_FILTER BBOX_FILTER) += fate-filter-metadata-bbox-gray16
+fate-filter-metadata-bbox-gray16: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.2,format=yuv420p,scale,format=gray16,bbox=min_val=40000"
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER BITPLANENOISE_FILTER) += fate-filter-metadata-bitplanenoise-yuv420p
+fate-filter-metadata-bitplanenoise-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.4,bitplanenoise"
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER FORMAT_FILTER BITPLANENOISE_FILTER) += fate-filter-metadata-bitplanenoise-gbrp12
+fate-filter-metadata-bitplanenoise-gbrp12: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.4,format=yuv420p,scale,format=gbrp12,bitplanenoise=bitplane=4"
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER BLACKFRAME_FILTER) += fate-filter-metadata-blackframe-testsrc2
+fate-filter-metadata-blackframe-testsrc2: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.2,blackframe=amount=10:threshold=100"
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER COLOR_FILTER BLACKFRAME_FILTER) += fate-filter-metadata-blackframe-black
+fate-filter-metadata-blackframe-black: CMD = run $(FILTER_METADATA_COMMAND) "color=black:s=64x48:r=5:d=0.2,blackframe"
+
+BLACKDETECT_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER COLOR_FILTER CONCAT_FILTER SCALE_FILTER FORMAT_FILTER BLACKDETECT_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(BLACKDETECT_DEPS)) += $(addprefix fate-filter-metadata-blackdetect-, yuv420p yuv420p10 alpha)
+fate-filter-metadata-blackdetect-yuv420p:   CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=black:s=64x48:r=5:d=0.6[a];testsrc2=s=64x48:r=5:d=0.4[b];[a][b]concat=n=2:v=1:a=0,blackdetect"
+fate-filter-metadata-blackdetect-yuv420p10: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=0x282828:s=64x48:r=5:d=0.4,format=yuv420p10[a];testsrc2=s=64x48:r=5:d=0.4,format=yuv420p10[b];[a][b]concat=n=2:v=1:a=0,blackdetect=pix_th=0.2"
+fate-filter-metadata-blackdetect-alpha:     CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=c=white@0:s=64x48:r=5:d=0.8,format=yuva420p[a];testsrc2=s=64x48:r=5:d=0.4,format=yuva420p[b];[a][b]concat=n=2:v=1:a=0,blackdetect=alpha=1"
+
+READVITC_METADATA_DEPS = LAVFI_INDEV MOVIE_FILTER \
+                         AVI_DEMUXER FFVHUFF_DECODER READVITC_FILTER
+FATE_METADATA_FILTER-$(call ALLYES, $(READVITC_METADATA_DEPS)) += fate-filter-metadata-readvitc-def
+fate-filter-metadata-readvitc-def: SRC = $(TARGET_SAMPLES)/filter/sample-vitc.avi
+fate-filter-metadata-readvitc-def: CMD = run $(FILTER_METADATA_COMMAND) "movie='$(SRC)',readvitc"
+
+FATE_METADATA_FILTER-$(call ALLYES, $(READVITC_METADATA_DEPS)) += fate-filter-metadata-readvitc-thr
+fate-filter-metadata-readvitc-thr: SRC = $(TARGET_SAMPLES)/filter/sample-vitc.avi
+fate-filter-metadata-readvitc-thr: CMD = run $(FILTER_METADATA_COMMAND) "movie='$(SRC)',readvitc=thr_b=0.3:thr_w=0.5"
+
+AVF_PHASE_METER_DEPS = FFPROBE LAVFI_INDEV AMOVIE_FILTER FLAC_DEMUXER FLAC_DECODER SINE_FILTER APHASEMETER_FILTER ARESAMPLE_FILTER
+FATE_METADATA_FILTER-$(call ALLYES, $(AVF_PHASE_METER_DEPS)) += fate-filter-metadata-avf-aphase-meter-mono
+fate-filter-metadata-avf-aphase-meter-mono: CMD = run $(FILTER_METADATA_COMMAND) sine="frequency=1000:sample_rate=48000:duration=1,aphasemeter=video=0"
+
+FATE_METADATA_FILTER-$(call ALLYES, $(AVF_PHASE_METER_DEPS)) += fate-filter-metadata-avf-aphase-meter-out-of-phase
+fate-filter-metadata-avf-aphase-meter-out-of-phase: SRC = $(TARGET_SAMPLES)/filter/out-of-phase-1000hz.flac
+fate-filter-metadata-avf-aphase-meter-out-of-phase: CMD = run $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',aphasemeter=video=0"
+
+FATE_FILTER_SAMPLES-$(call TRANSCODE, RAWVIDEO H264, MOV, ARESAMPLE_FILTER  AAC_FIXED_DECODER) += fate-filter-meta-4560-rotate0
+fate-filter-meta-4560-rotate0: CMD = transcode "mov -display_rotation:v:0 0" $(TARGET_SAMPLES)/filter/sample-in-issue-505.mov mov "-c copy" "-af aresample" "" "" "-flags +bitexact -c:a aac_fixed"
+
+FATE_FILTER_CMP_METADATA-$(CONFIG_BLOCKDETECT_FILTER) += fate-filter-refcmp-blockdetect-yuv
+fate-filter-refcmp-blockdetect-yuv: CMD = cmp_metadata blockdetect yuv420p 0.015
+
+FATE_FILTER_CMP_METADATA-$(CONFIG_BLURDETECT_FILTER) += fate-filter-refcmp-blurdetect-yuv
+fate-filter-refcmp-blurdetect-yuv: CMD = cmp_metadata blurdetect yuv420p 0.015
+
+FATE_FILTER_CMP_METADATA-$(CONFIG_BLURDETECT_FILTER) += fate-filter-refcmp-blurdetect-blocks
+fate-filter-refcmp-blurdetect-blocks: CMD = cmp_metadata blurdetect=block_width=75:block_height=50:planes=7 yuv420p 0.015
+
+FATE_FILTER_CMP_METADATA-$(call ALLYES, BLURDETECT_FILTER CROP_FILTER) += fate-filter-refcmp-blurdetect-chroma-blocks
+fate-filter-refcmp-blurdetect-chroma-blocks: CMD = cmp_metadata crop=287:31:0:0:exact=1,blurdetect=block_width=32:block_height=32:planes=6 yuv420p 0.015
+
+FATE_FILTER_CMP_METADATA-$(CONFIG_SITI_FILTER) += fate-filter-refcmp-siti-yuv
+fate-filter-refcmp-siti-yuv: CMD = cmp_metadata siti yuv420p 0.015
+
+FATE_FILTER-$(call ALLYES, TESTSRC2_FILTER METADATA_FILTER WRAPPED_AVFRAME_ENCODER \
+                           NULL_MUXER PIPE_PROTOCOL) += $(FATE_FILTER_CMP_METADATA-yes)
+
+FATE_FILTER_REFCMP_METADATA-$(call ALLYES, PSNR_FILTER SCALE_FILTER) += fate-filter-refcmp-psnr-rgb
+fate-filter-refcmp-psnr-rgb: CMD = refcmp_metadata psnr rgb24 0.002
+
+FATE_FILTER_REFCMP_METADATA-$(CONFIG_PSNR_FILTER) += fate-filter-refcmp-psnr-yuv
+fate-filter-refcmp-psnr-yuv: CMD = refcmp_metadata psnr yuv422p 0.0015
+
+FATE_FILTER_REFCMP_METADATA-$(call ALLYES, PSNR_FILTER VIGNETTE_FILTER) += fate-filter-vignette-wavelet fate-filter-vignette-wavelet-decimated
+fate-filter-vignette-wavelet:           CMD = refcmp_metadata psnr yuv420p 0.005 "vignette=angle=PI/2*0.8,vignette=angle=PI/2*0.8:mode=wavelet"
+fate-filter-vignette-wavelet-decimated: CMD = refcmp_metadata psnr yuv420p 0.005 "vignette=angle=PI/2*0.8,vignette=angle=PI/2*0.8:mode=wavelet:decimated=1"
+
+FATE_FILTER_REFCMP_METADATA-$(call ALLYES, SSIM_FILTER SCALE_FILTER) += fate-filter-refcmp-ssim-rgb
+fate-filter-refcmp-ssim-rgb: CMD = refcmp_metadata ssim rgb24 0.015
+
+FATE_FILTER_REFCMP_METADATA-$(CONFIG_SSIM_FILTER) += fate-filter-refcmp-ssim-yuv
+fate-filter-refcmp-ssim-yuv: CMD = refcmp_metadata ssim yuv422p 0.015
+
+FATE_FILTER_REFCMP_METADATA-$(call ALLYES, XPSNR_FILTER SCALE_FILTER) += fate-filter-refcmp-xpsnr-rgb
+fate-filter-refcmp-xpsnr-rgb: CMD = refcmp_metadata xpsnr rgb24 0.002
+
+FATE_FILTER_REFCMP_METADATA-$(CONFIG_XPSNR_FILTER) += fate-filter-refcmp-xpsnr-yuv
+fate-filter-refcmp-xpsnr-yuv: CMD = refcmp_metadata xpsnr yuv422p 0.0015
+
+FATE_FILTER-$(call ALLYES, TESTSRC2_FILTER SPLIT_FILTER AVGBLUR_FILTER        \
+                           METADATA_FILTER WRAPPED_AVFRAME_ENCODER NULL_MUXER \
+                           PIPE_PROTOCOL) += $(FATE_FILTER_REFCMP_METADATA-yes)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC SCALE PREMULTIPLY, LAVFI_INDEV) += fate-filter-scale-premultiply
+fate-filter-scale-premultiply: CMD = framecrc -auto_conversion_filters -lavfi "testsrc,format=rgba,setparams=alpha_mode=premultiplied,format=rgba:alpha_modes=straight" -frames:v 10
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-slideleft
+fate-filter-xfade-slideleft: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=slideleft:offset=1:duration=2"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-slideup
+fate-filter-xfade-slideup: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=slideup:offset=1:duration=2"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-revealleft
+fate-filter-xfade-revealleft: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=revealleft:offset=1:duration=2"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-revealup
+fate-filter-xfade-revealup: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=revealup:offset=1:duration=2"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-squeezeh
+fate-filter-xfade-squeezeh: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=squeezeh:offset=1:duration=2"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-squeezev
+fate-filter-xfade-squeezev: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=squeezev:offset=1:duration=2"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT SCALE) += fate-filter-xfade-slideup16
+fate-filter-xfade-slideup16: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p16le,scale,format=yuv444p16[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p16le,scale,format=yuv444p16[b];[a][b]xfade=transition=slideup:offset=1:duration=2,scale" -pix_fmt yuv444p16le
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-duration0
+fate-filter-xfade-duration0: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=squeezeh:offset=1:duration=0"
+
+# Top-bottom stereo with an odd view height: the second view has to stay inside
+# the chroma planes of the input and of the output frame. With vflip, a row
+# written past the end of a plane is in front of the buffer.
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360) += fate-filter-v360-in-tb-odd
+fate-filter-v360-in-tb-odd: CMD = framecrc -filter_complex "color=c=red:s=256x38:r=1:d=1,format=yuv420p,v360=e:e:in_stereo=tb:out_stereo=sbs"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360 VFLIP) += fate-filter-v360-out-tb-odd
+fate-filter-v360-out-tb-odd: CMD = framecrc -filter_complex "color=c=red:s=256x35:r=1:d=1,format=yuv420p,v360=e:e:out_stereo=tb,vflip"
+
+FATE_SAMPLES_FFPROBE += $(FATE_METADATA_FILTER-yes)
+FATE_SAMPLES_FFMPEG += $(FATE_FILTER_SAMPLES-yes)
+FATE_FFPROBE += $(FATE_FILTER_FFPROBE-yes)
+FATE_FFMPEG += $(FATE_FILTER-yes)
+
+FATE-$(CONFIG_AVFILTER) += $(FATE_LIBAVFILTER-yes)
+
+# scale_cuda filter tests (YUV<->RGB color space conversion)
+# These require a CUDA capable GPU, so they are only run as part of fate-hw
+# or when requested directly with make fate-filter-scale_cuda.
+SCALE_CUDA_FILTERS = SCALE_CUDA HWUPLOAD_CUDA HWDOWNLOAD FORMAT TESTSRC2 SETPARAMS CROP
+
+sc_yuv_rgb   = format=$(1),hwupload_cuda,scale_cuda=format=$(2),hwdownload,format=$(2)
+sc_rgb_yuv   = format=$(1),hwupload_cuda,scale_cuda=format=$(2):out_range=limited,hwdownload,format=$(2)
+sc_roundtrip = format=$(1),hwupload_cuda,scale_cuda=format=$(2),scale_cuda=format=$(3):out_range=limited,hwdownload,format=$(3)
+
+FATE_SCALE_CUDA_YUV_RGB := $(addprefix fate-filter-scale_cuda-, nv12-bgra yuv420p-bgra p010-bgra yuv444p-bgra nv12-rgba)
+FATE_SCALE_CUDA_RGB_YUV := $(addprefix fate-filter-scale_cuda-, bgra-nv12 bgra-yuv420p bgra-p010 rgba-nv12)
+FATE_SCALE_CUDA_SPECIAL := $(addprefix fate-filter-scale_cuda-, nv12-bgra-bt709 nv12-bgra-full roundtrip-nv12 roundtrip-yuv444p nv12-nv12-scale \
+                                                               auto-bgra-nv12 roundtrip-nv12-auto roundtrip-nv12-center \
+                                                               crop-nv12-bgra crop-bgra-nv12 nv12-bgra-full-gbr roundtrip-nv12-bt709)
+FATE_SCALE_CUDA_ODD_RGB := $(addprefix fate-filter-scale_cuda-, odd-bgra-nv12 odd-bgra-yuv420p)
+FATE_SCALE_CUDA_ODD_YUV := $(addprefix fate-filter-scale_cuda-, odd-nv12-bgra odd-yuv420p-bgra)
+FATE_SCALE_CUDA_RESIZE  := $(addprefix fate-filter-scale_cuda-resize-, nv12-bgra-up p010-bgra-down yuv420p-rgba-w \
+                                                                      bgra-nv12-down bgra-p010-up bgra-yuv444p-h crop-nv12-bgra)
+
+FATE_SCALE_CUDA := $(FATE_SCALE_CUDA_YUV_RGB) $(FATE_SCALE_CUDA_RGB_YUV) $(FATE_SCALE_CUDA_SPECIAL) \
+                   $(FATE_SCALE_CUDA_ODD_RGB) $(FATE_SCALE_CUDA_ODD_YUV) $(FATE_SCALE_CUDA_RESIZE)
+
+FATE_SCALE_CUDA-$(call FILTERFRAMECRC, $(SCALE_CUDA_FILTERS), FFMPEG) := $(FATE_SCALE_CUDA)
+
+$(FATE_SCALE_CUDA-yes): CMD = framecrc -lavfi "testsrc2=s=$(SIZE),$(LAVFI)" -frames:v 5
+
+$(FATE_SCALE_CUDA_YUV_RGB) $(FATE_SCALE_CUDA_RGB_YUV) $(FATE_SCALE_CUDA_SPECIAL) $(FATE_SCALE_CUDA_RESIZE): SIZE = 160x120
+$(FATE_SCALE_CUDA_ODD_RGB): SIZE = 161x121
+# testsrc2 rounds subsampled YUV sizes down, so crop exactly to 161x121 instead.
+$(FATE_SCALE_CUDA_ODD_YUV): SIZE = 162x122
+
+fate-filter-scale_cuda-nv12-bgra:    LAVFI = $(call sc_yuv_rgb,nv12,bgra)
+fate-filter-scale_cuda-yuv420p-bgra: LAVFI = $(call sc_yuv_rgb,yuv420p,bgra)
+fate-filter-scale_cuda-p010-bgra:    LAVFI = $(call sc_yuv_rgb,p010,bgra)
+fate-filter-scale_cuda-yuv444p-bgra: LAVFI = $(call sc_yuv_rgb,yuv444p,bgra)
+fate-filter-scale_cuda-nv12-rgba:    LAVFI = $(call sc_yuv_rgb,nv12,rgba)
+
+fate-filter-scale_cuda-bgra-nv12:    LAVFI = $(call sc_rgb_yuv,bgra,nv12)
+fate-filter-scale_cuda-bgra-yuv420p: LAVFI = $(call sc_rgb_yuv,bgra,yuv420p)
+fate-filter-scale_cuda-bgra-p010:    LAVFI = $(call sc_rgb_yuv,bgra,p010)
+fate-filter-scale_cuda-rgba-nv12:    LAVFI = $(call sc_rgb_yuv,rgba,nv12)
+
+fate-filter-scale_cuda-nv12-bgra-bt709: LAVFI = format=nv12,setparams=colorspace=bt709:range=tv,hwupload_cuda,scale_cuda=format=bgra,hwdownload,format=bgra
+fate-filter-scale_cuda-nv12-bgra-full: LAVFI = format=bgra,hwupload_cuda,scale_cuda=format=nv12:out_range=full,scale_cuda=format=bgra,hwdownload,format=bgra
+
+fate-filter-scale_cuda-roundtrip-nv12: LAVFI = $(call sc_roundtrip,nv12,bgra,nv12)
+fate-filter-scale_cuda-roundtrip-yuv444p: LAVFI = format=bgra,hwupload_cuda,scale_cuda=format=yuv444p:out_range=limited,scale_cuda=format=bgra,hwdownload,format=bgra
+fate-filter-scale_cuda-nv12-nv12-scale: LAVFI = format=nv12,hwupload_cuda,scale_cuda=w=320:h=240:format=nv12,hwdownload,format=nv12
+
+# An RGB tag on the input must not leak into the YUV link read by the next instance.
+fate-filter-scale_cuda-nv12-bgra-full-gbr: LAVFI = format=bgra,hwupload_cuda,setparams=colorspace=gbr,scale_cuda=format=nv12:out_range=full,scale_cuda=format=bgra,hwdownload,format=bgra
+# Without out_range and out_color_matrix, RGB->YUV defaults to BT.601 limited range,
+# also when converting back from RGB that was converted from YUV.
+fate-filter-scale_cuda-auto-bgra-nv12: LAVFI = format=bgra,hwupload_cuda,scale_cuda=format=nv12,hwdownload,format=nv12
+fate-filter-scale_cuda-roundtrip-nv12-auto: LAVFI = format=nv12,hwupload_cuda,scale_cuda=format=bgra,scale_cuda=format=nv12,hwdownload,format=nv12
+# Converting to RGB drops the chroma location, so converting back can produce the requested centered chroma.
+fate-filter-scale_cuda-roundtrip-nv12-center: LAVFI = format=nv12,setparams=chroma_location=left,hwupload_cuda,scale_cuda=format=bgra,scale_cuda=format=nv12,hwdownload,format=nv12:chroma_locations=center
+fate-filter-scale_cuda-roundtrip-nv12-bt709: LAVFI = format=nv12,setparams=colorspace=bt709:range=tv,hwupload_cuda,scale_cuda=format=bgra,scale_cuda=format=nv12:out_color_matrix=bt709:out_range=limited,hwdownload,format=nv12
+
+# Hardware crop keeps the link size, so the visible size is passed explicitly.
+fate-filter-scale_cuda-crop-nv12-bgra: LAVFI = format=nv12,hwupload_cuda,crop=96:64:16:8,scale_cuda=96:64:format=bgra,hwdownload,format=bgra
+fate-filter-scale_cuda-crop-bgra-nv12: LAVFI = format=bgra,hwupload_cuda,crop=96:64:16:8,scale_cuda=96:64:format=nv12:out_range=limited,hwdownload,format=nv12
+
+# Resizing during conversion, in one or both directions.
+fate-filter-scale_cuda-resize-nv12-bgra-up:    LAVFI = format=nv12,hwupload_cuda,scale_cuda=240:180:format=bgra,hwdownload,format=bgra
+fate-filter-scale_cuda-resize-p010-bgra-down:  LAVFI = format=p010,hwupload_cuda,scale_cuda=80:60:format=bgra:interp_algo=lanczos,hwdownload,format=bgra
+fate-filter-scale_cuda-resize-yuv420p-rgba-w:  LAVFI = format=yuv420p,hwupload_cuda,scale_cuda=240:120:format=rgba:interp_algo=bilinear,hwdownload,format=rgba
+fate-filter-scale_cuda-resize-bgra-nv12-down:  LAVFI = format=bgra,hwupload_cuda,scale_cuda=80:60:format=nv12:out_range=limited,hwdownload,format=nv12
+fate-filter-scale_cuda-resize-bgra-p010-up:    LAVFI = format=bgra,hwupload_cuda,scale_cuda=240:180:format=p010:out_range=limited,hwdownload,format=p010
+fate-filter-scale_cuda-resize-bgra-yuv444p-h:  LAVFI = format=bgra,hwupload_cuda,scale_cuda=160:60:format=yuv444p:out_range=limited:interp_algo=nearest,hwdownload,format=yuv444p
+fate-filter-scale_cuda-resize-crop-nv12-bgra:  LAVFI = format=nv12,hwupload_cuda,crop=96:64:16:8,scale_cuda=192:128:format=bgra,hwdownload,format=bgra
+
+# A sharp step resized with Lanczos overshoots; limited range high bit depth luma keeps it up to the code maximum.
+FATE_SCALE_CUDA_STEP-$(call FILTERFRAMECRC, $(SCALE_CUDA_FILTERS) COLOR HSTACK, FFMPEG) += fate-filter-scale_cuda-resize-step-p010
+fate-filter-scale_cuda-resize-step-p010: CMD = framecrc -lavfi "color=black:s=3x4,format=bgra[a];color=white:s=5x4,format=bgra[b];[a][b]hstack,hwupload_cuda,scale_cuda=32:4:format=p010:interp_algo=lanczos:out_range=limited,hwdownload,format=p010" -frames:v 1
+FATE_SCALE_CUDA-yes += $(FATE_SCALE_CUDA_STEP-yes)
+
+fate-filter-scale_cuda-odd-bgra-nv12:    LAVFI = $(call sc_rgb_yuv,bgra,nv12)
+fate-filter-scale_cuda-odd-bgra-yuv420p: LAVFI = $(call sc_rgb_yuv,bgra,yuv420p)
+fate-filter-scale_cuda-odd-nv12-bgra:    LAVFI = format=nv12,crop=161:121:0:0:exact=1,hwupload_cuda,scale_cuda=format=bgra,hwdownload,format=bgra
+fate-filter-scale_cuda-odd-yuv420p-bgra: LAVFI = format=yuv420p,crop=161:121:0:0:exact=1,hwupload_cuda,scale_cuda=format=bgra,hwdownload,format=bgra
+
+FATE_HW-yes += $(FATE_SCALE_CUDA-yes)
+
+$(FATE_SCALE_CUDA-yes): $(FFMPEG)
+
+fate-filter-scale_cuda: $(FATE_SCALE_CUDA-yes)
+
+fate-vfilter: $(FATE_FILTER-yes) $(FATE_FILTER_SAMPLES-yes) $(FATE_FILTER_VSYNTH-yes) $(FATE_LIBAVFILTER-yes)
+
+fate-filter: fate-afilter fate-vfilter $(FATE_METADATA_FILTER-yes) $(FATE_FILTER_FFPROBE-yes)

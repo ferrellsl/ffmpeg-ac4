@@ -1,0 +1,4 @@
+069059b399a7768f5c0d6068bee19a7d *tests/data/fate/acodec-g723_1.g723_1
+4800 tests/data/fate/acodec-g723_1.g723_1
+82a933d5b31a1f4939fd0f77f67db7df *tests/data/fate/acodec-g723_1.out.wav
+stddev: 8395.16 PSNR: 17.85 MAXDIFF:55989 bytes:    95992/    96000

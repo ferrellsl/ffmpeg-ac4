@@ -1,0 +1,4 @@
+85499ae057f2b63a7c28243925d19bd9 *tests/data/fate/vsynth1-mpeg2-422.mpeg2video
+824035 tests/data/fate/vsynth1-mpeg2-422.mpeg2video
+88370dbc9b898ca910ed9a73e6fb9d5a *tests/data/fate/vsynth1-mpeg2-422.out.rawvideo
+stddev:    9.54 PSNR: 28.53 MAXDIFF:  181 bytes:  7603200/  7603200
