@@ -5993,7 +5993,7 @@ static float acpl_interpolate(AC4DecodeContext *s, SubstreamChannel *ssch, int n
                               float param[2][16], const float *prev, int pb, int sb, int ts)
 {
     return interpolate_param(s->num_qmf_timeslots, ssch->ctl.acpl_interpolation_type, num_pset,
-                             ssch->ctl.acpl_param_timeslot, prev[sb], param[0][pb], param[1][pb], ts);
+                             ssch->ctl.acpl_param_timeslot, prev[sb], param[0][pb], param[num_pset - 1][pb], ts);
 }
 
 /* pseudocode 111: decorrelator d over the whole frame, x and y as [re/im][ts][sb]; the filter
