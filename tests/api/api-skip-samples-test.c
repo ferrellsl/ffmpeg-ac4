@@ -776,6 +776,7 @@ static const struct {
     int to_30fps;           ///< 29.97 fps, then 30 fps from this many sequence counters later on
     int move;               ///< use the other substream from this frame on, with
     int new_id;             ///< this presentation_id
+    int unsupported_restart; ///< an unsupported 29.97 fps frame, then dependent 50 fps frames
 } ac4_cases[] = {
     /* Together, the two cuts cover one drain block. */
     { "drain block",    20, 1, -1, 0, { { 17, 0, 285 }, { 18, 0, 960 } } },
@@ -796,6 +797,8 @@ static const struct {
     { "to 30 fps, lost", 2, 2, -1, 0, { {  0, 0, 319 } }, .to_30fps = 2 },
     /* The presentation goes on in the other substream, or another one starts there. */
     { "moved",          20, 1, -1, 0, .move = 10, .new_id = 1 },
+    { "unsupported restart", 12, 1, -1, 0, .unsupported_restart = 1 },
+    { "unsupported omitted", 12, 1, 5, 0, .unsupported_restart = 1 },
     { "other audio",    20, 1, -1, 0, .move = 10, .new_id = 2 },
 };
 
@@ -861,6 +864,13 @@ static int ac4_trim(int idx)
                     data[9]  = 0x20;                // long_frame, no coded bands
                     data[10] = 0;
                 }
+                if (ac4_cases[idx].unsupported_restart && i == 5) {
+                    data[1] = (data[1] & 0xf0) | 4;  // frame_rate_index 3, a new configuration
+                    data[9] |= 0x40;                 // speech spectral frontend, not supported
+                } else if (ac4_cases[idx].unsupported_restart && i > 5 && i < 10) {
+                    data[2] &= ~0x20;                // b_iframe_global
+                    data[5] &= ~0x20;                // b_audio_ndot
+                }
                 if (ac4_cases[idx].move && i >= ac4_cases[idx].move) {
                     data[3]  = (data[3] & ~0x18) | ac4_cases[idx].new_id << 3;
                     data[5] |= 1;           // substream_index
@@ -892,6 +902,8 @@ static int ac4_trim(int idx)
 
         ret = avcodec_send_packet(ctx, i < nb_packets ? pkt : NULL);
         av_packet_unref(pkt);
+        if (ac4_cases[idx].unsupported_restart && i == 5 && ret == AVERROR_PATCHWELCOME)
+            continue;
         if (ret < 0)
             goto end;
 
@@ -908,6 +920,12 @@ static int ac4_trim(int idx)
             }
             end = frame->pts + frame->nb_samples;
             av_frame_unref(frame);
+        }
+        if (ac4_cases[idx].unsupported_restart && i == 5) {
+            if (ret == AVERROR_PATCHWELCOME)
+                continue;
+            ret = AVERROR_INVALIDDATA;
+            goto end;
         }
         if (ret != (i < nb_packets ? AVERROR(EAGAIN) : AVERROR_EOF))
             goto end;

@@ -7540,12 +7540,9 @@ reject:
     }
 fail:
     if (saved) {
-        const int unsupported = s->unsupported;
-
         free_channels(&s->substream);
         memcpy(s, saved, offsetof(AC4DecodeContext, kbd_window));
         av_free(saved);
-        s->unsupported = unsupported;
         avctx->sample_rate = sample_rate;
         av_channel_layout_uninit(&avctx->ch_layout);
         av_channel_layout_from_mask(&avctx->ch_layout, layout);
