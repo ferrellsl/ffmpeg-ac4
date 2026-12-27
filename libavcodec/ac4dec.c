@@ -471,10 +471,8 @@ typedef struct AC4DecodeContext {
 
     float              quant_lut[8192];
 
-    DECLARE_ALIGNED(32, float, cos_atab)[64][128];
-    DECLARE_ALIGNED(32, float, sin_atab)[64][128];
-    DECLARE_ALIGNED(32, float, cos_stab)[128][64];
-    DECLARE_ALIGNED(32, float, sin_stab)[128][64];
+    av_tx_fn           qmf_tx_fn;              ///< inverse MDCT of 64 subbands for the QMF filter banks
+    AVTXContext       *qmf_tx_ctx;
 } AC4DecodeContext;
 
 enum ImmersiveCodecMode {
@@ -825,14 +823,8 @@ static av_cold int ac4_decode_init(AVCodecContext *avctx)
     for (int i = 0; i < 8192; i++)
         s->quant_lut[i] = powf(i, 4.f / 3.f);
 
-    for (int i = 0; i < 64; i++) {
-        for (int n = 0; n < 128; n++) {
-            s->cos_atab[i][n] = cosf(M_PI/128*(i+0.5)*(2*n-1));
-            s->sin_atab[i][n] = sinf(M_PI/128*(i+0.5)*(2*n-1));
-            s->cos_stab[n][i] = cosf(M_PI/128*(i+0.5)*(2*n-255)) / 64.f;
-            s->sin_stab[n][i] = sinf(M_PI/128*(i+0.5)*(2*n-255)) / 64.f;
-        }
-    }
+    if ((ret = av_tx_init(&s->qmf_tx_ctx, &s->qmf_tx_fn, AV_TX_FLOAT_MDCT, 1, 64, &(float){ 1.f }, 0)) < 0)
+        return ret;
 
     if (!av_channel_layout_compare(&s->downmix_layout, &(AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1) ||
         !av_channel_layout_compare(&s->downmix_layout, &(AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1_BACK))
@@ -4691,12 +4683,17 @@ static void front_channel_processing(AC4DecodeContext *s, Substream *ss)
         two_channel_processing(s, ss, &ss->ssch[0], &ss->ssch[1]);
 }
 
+/* The filter banks of TS 103 190-1 clauses 5.7.3 and 5.7.4 use an inverse MDCT of 64 subbands for the
+ * complex modulation: it gives the DCT-IV of its input, in reverse order. The DCT-IV of the input
+ * with every other value negated is the DST-IV of the input, also in reverse order. */
 static void qmf_analysis(AC4DecodeContext *s, SubstreamChannel *ssch)
 {
     float *qmf_filt = ssch->qmf_filt;
     float *pcm = ssch->pcm;
     LOCAL_ALIGNED_32(float, u, [128]);
-    LOCAL_ALIGNED_32(float, z, [640]);
+    LOCAL_ALIGNED_32(float, re, [64]);
+    LOCAL_ALIGNED_32(float, im, [64]);
+    LOCAL_ALIGNED_32(float, out_re, [64]);
 
     for (int c = 0; c < 2; c++)
         memmove(ssch->Q[c][0], ssch->Q[c][s->num_qmf_timeslots],
@@ -4712,62 +4709,61 @@ static void qmf_analysis(AC4DecodeContext *s, SubstreamChannel *ssch)
         for (int sb = 63; sb >= 0; sb--)
             qmf_filt[sb] = pcm[ts * 64 + 63 - sb] / 32768.f;
 
-        /* multiply input samples by window coefficients */
-        s->fdsp->vector_fmul(z, qmf_filt, qwin, 640);
+        /* multiply input samples by window coefficients and sum them to create vector u */
+        s->fdsp->vector_fmul(u, qmf_filt, qwin, 128);
+        for (int n = 128; n < 640; n += 128)
+            s->fdsp->vector_fmul_add(u, qmf_filt + n, qwin + n, u, 128);
 
-        /* sum the samples to create vector u */
-        for (int n = 0; n < 128; n++) {
-            u[n] = z[n];
-            for (int k = 1; k < 5; k++)
-                u[n] += z[n + k * 128];
+        /* fold u, as the cosines and sines of pseudocode 65 are symmetric in n */
+        re[0] = u[1] + u[0];
+        im[0] = u[1] - u[0];
+        for (int n = 1; n < 64; n++) {
+            re[n] = u[n + 1] - u[128 - n];
+            im[n] = u[n + 1] + u[128 - n];
         }
+        for (int n = 1; n < 64; n += 2)
+            im[n] = -im[n];
 
         /* compute 64 new subband samples */
-        for (int sb = 0; sb < 64; sb++) {
-            float *cos_atab = s->cos_atab[sb];
-            float *sin_atab = s->sin_atab[sb];
-
-            ssch->Q[0][out][sb] = s->fdsp->scalarproduct_float(u, cos_atab, 128);
-            ssch->Q[1][out][sb] = s->fdsp->scalarproduct_float(u, sin_atab, 128);
-        }
+        s->qmf_tx_fn(s->qmf_tx_ctx, out_re, re, sizeof(float));
+        s->qmf_tx_fn(s->qmf_tx_ctx, ssch->Q[1][out], im, sizeof(float));
+        for (int sb = 0; sb < 64; sb++)
+            ssch->Q[0][out][sb] = out_re[63 - sb];
     }
 }
 
 static void qmf_synthesis(AC4DecodeContext *s, SubstreamChannel *ssch, float *pcm)
 {
     float *qsyn_filt = ssch->qsyn_filt;
-    LOCAL_ALIGNED_32(float, g, [640]);
-    LOCAL_ALIGNED_32(float, w, [640]);
+    LOCAL_ALIGNED_32(float, in_im, [64]);
+    LOCAL_ALIGNED_32(float, re, [64]);
+    LOCAL_ALIGNED_32(float, im, [64]);
+    LOCAL_ALIGNED_32(float, w, [64]);
 
     for (int ts = 0; ts < s->num_qmf_timeslots; ts++) {
         /* shift samples by 128 */
         memmove(qsyn_filt + 128, qsyn_filt, sizeof(*qsyn_filt) * (1280 - 128));
 
-        for (int n = 0; n < 128; n++) {
-            float *cos_stab = s->cos_stab[n];
-            float *sin_stab = s->sin_stab[n];
-
-            qsyn_filt[n] = s->fdsp->scalarproduct_float(ssch->Q[0][ts], cos_stab, 64) -
-                           s->fdsp->scalarproduct_float(ssch->Q[1][ts], sin_stab, 64);
+        /* the sums of pseudocode 66 over the subbands, of which the second half mirrors the first */
+        for (int sb = 0; sb < 64; sb += 2) {
+            in_im[sb]     =  ssch->Q[1][ts][sb];
+            in_im[sb + 1] = -ssch->Q[1][ts][sb + 1];
+        }
+        s->qmf_tx_fn(s->qmf_tx_ctx, re, ssch->Q[0][ts], sizeof(float));
+        s->qmf_tx_fn(s->qmf_tx_ctx, im, in_im, sizeof(float));
+        for (int n = 0; n < 64; n++) {
+            qsyn_filt[n]      = (im[n] - re[63 - n]) * (1.f / 64);
+            qsyn_filt[64 + n] = (im[63 - n] + re[n]) * (1.f / 64);
         }
 
-        for (int n = 0; n < 5; n++) {
-            for (int sb = 0; sb < 64; sb++) {
-                g[128*n + sb]      = qsyn_filt[256*n + sb];
-                g[128*n + 64 + sb] = qsyn_filt[256*n + 192 + sb];
-            }
+        /* multiply by window coefficients and sum to 64 new time-domain output samples */
+        s->fdsp->vector_fmul(w, qsyn_filt, qwin, 64);
+        s->fdsp->vector_fmul_add(w, qsyn_filt + 192, qwin + 64, w, 64);
+        for (int n = 1; n < 5; n++) {
+            s->fdsp->vector_fmul_add(w, qsyn_filt + 256 * n,       qwin + 128 * n,      w, 64);
+            s->fdsp->vector_fmul_add(w, qsyn_filt + 256 * n + 192, qwin + 128 * n + 64, w, 64);
         }
-        /* multiply by window coefficients */
-        s->fdsp->vector_fmul(w, g, qwin, 640);
-
-        /* compute 64 new time-domain output samples */
-        for (int sb = 0; sb < 64; sb++) {
-            float temp = 0;
-
-            for (int n = 0; n < 10; n++)
-                temp += w[64*n + sb];
-            pcm[ts*64 + sb] = temp;
-        }
+        memcpy(pcm + ts * 64, w, 64 * sizeof(*pcm));
     }
 }
 
@@ -7585,6 +7581,7 @@ static av_cold int ac4_decode_end(AVCodecContext *avctx)
     for (int j = 0; j < 8; j++)
         for (int i = 0; i < 5; i++)
             av_tx_uninit(&s->tx_ctx[j][i]);
+    av_tx_uninit(&s->qmf_tx_ctx);
 
     return 0;
 }
