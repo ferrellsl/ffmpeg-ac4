@@ -6875,18 +6875,17 @@ static void resample(AC4DecodeContext *s, float *in, float *out, int nb_samples)
     int ip  = pos >= 0 ? pos / out5 : -((-pos + out5 - 1) / out5);     // input sample before it
     int rem = pos - (int64_t)ip * out5;                                 // and the fraction, of out5
 
+    LOCAL_ALIGNED_32(float, x, [8], [RS_TAPS + 2048 + 8]);
+
+    /* scalarproduct_float() needs aligned input: one copy for each position of it to a multiple of 8 */
+    for (int k = 0; k < 8; k++)
+        memcpy(x[k], in + k, (RS_TAPS + n + 1 - k) * sizeof(*in));
     for (int i = 0; i < nb_samples; i++) {
         const float *src = in + RS_TAPS + ip - (RS_TAPS / 2 - 1);
         const float *h = s->rs_filter[(rem * RS_PHASES + out5 / 2) / out5];
-        float sum0 = 0, sum1 = 0, sum2 = 0, sum3 = 0;
+        const int o = src - in;
 
-        for (int j = 0; j < RS_TAPS; j += 4) {
-            sum0 += src[j    ] * h[j    ];
-            sum1 += src[j + 1] * h[j + 1];
-            sum2 += src[j + 2] * h[j + 2];
-            sum3 += src[j + 3] * h[j + 3];
-        }
-        out[i] = (sum0 + sum1) + (sum2 + sum3);
+        out[i] = s->fdsp->scalarproduct_float(x[o & 7] + (o & ~7), h, RS_TAPS);
 
         ip  += step;
         rem += step_rem;
