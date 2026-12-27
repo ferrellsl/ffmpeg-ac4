@@ -20,7 +20,15 @@ branch. The whole change against FFmpeg 9.1, without the README files:
 
     git diff 76353be HEAD -- libavcodec doc tests
 
-Apart from those two fixes, the decoder is the same as in the pull request.
+Three more changes are not in the pull request yet:
+
+- The high-frequency extension (A-SPX) adds its noise and tones with the
+  polarity that the specification gives. The rest of the signal was inverted
+  at that point.
+- The QMF filter banks use a fast transform.
+- The sample rate converter uses FFmpeg's assembly code.
+
+The last two make the decoder about 1.8 to 1.95 times faster on our test streams.
 
 ## What it decodes
 
@@ -55,8 +63,10 @@ need the parser.
 ## How it was checked
 
 - The FFmpeg tests of the pull request (`make fate-ac4`), on FFmpeg 9.1 as
-  well as on master, and full decodes of all our test streams, which match
-  the pull request build.
+  well as on master, and full decodes of our test streams, which match on
+  both. The change of polarity changes the decoded samples, so the four PCM
+  references in FFmpeg's sample suite don't match this branch; the tests were
+  run against new ones.
 - Against Dolby's decode of the same program, from the AC-4 Online Delivery
   Kit 1.5, and against the E-AC-3 version of Dolby's Audio ID content.
 - By fuzzing, with AddressSanitizer and UndefinedBehaviorSanitizer.
