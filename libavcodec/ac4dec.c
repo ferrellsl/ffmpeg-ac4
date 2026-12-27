@@ -813,7 +813,7 @@ static av_cold int ac4_decode_init(AVCodecContext *avctx)
         for (int i = 0; i < 5; i++) {
             int N_w = transf_lengths[i];
             float alpha = kbd_window_alpha[j][i];
-            float scale = 1.f / (float)N_w;
+            float scale = -1.f / N_w;
 
             if ((ret = av_tx_init(&s->tx_ctx[j][i], &s->tx_fn[j][i], AV_TX_FLOAT_MDCT, 1, N_w, &scale, 0)))
                 return ret;
@@ -4766,9 +4766,7 @@ static void qmf_synthesis(AC4DecodeContext *s, SubstreamChannel *ssch, float *pc
 
             for (int n = 0; n < 10; n++)
                 temp += w[64*n + sb];
-            /* (negated: without it every channel came out inverted against Dolby's own decode of
-             * the same programme - DD+ of the AC-4 Online Delivery Kit's example stream) */
-            pcm[ts*64 + sb] = -temp;
+            pcm[ts*64 + sb] = temp;
         }
     }
 }
