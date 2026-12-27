@@ -316,6 +316,46 @@ static void check_func(int value, int line, const char *msg, ...)
     }
 }
 
+static void test_mp4_only_tags(const char *muxer)
+{
+    const AVOutputFormat *fmt = av_guess_format(muxer, NULL, NULL);
+
+    if (!fmt)
+        return;
+    check(!avformat_query_codec(fmt, AV_CODEC_ID_FLAC, FF_COMPLIANCE_NORMAL),
+          "%s should not advertise FLAC", muxer);
+    check(!avformat_query_codec(fmt, AV_CODEC_ID_OPUS, FF_COMPLIANCE_NORMAL),
+          "%s should not advertise Opus", muxer);
+}
+
+static void test_audio_tag(const char *muxer, enum AVCodecID id, int compliance,
+                           const char *input, const char *expected)
+{
+    AVFormatContext *s;
+    AVStream *st;
+    uint8_t *buf;
+
+    if (avformat_alloc_output_context2(&s, NULL, muxer, NULL) < 0 ||
+        avio_open_dyn_buf(&s->pb) < 0 || !(st = avformat_new_stream(s, NULL)))
+        exit(1);
+
+    s->strict_std_compliance = compliance;
+    st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
+    st->codecpar->codec_id = id;
+    st->codecpar->sample_rate = 48000;
+    st->codecpar->ch_layout = (AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO;
+    st->codecpar->frame_size = 960;
+    st->codecpar->codec_tag = AV_RL32(input);
+    check(avformat_init_output(s, NULL) >= 0, "%s: failed to initialize %s", muxer, input);
+    check(st->codecpar->codec_tag == AV_RL32(expected),
+          "%s: expected %s for %s, got %s", muxer, expected, input,
+          av_fourcc2str(st->codecpar->codec_tag));
+
+    avio_close_dyn_buf(s->pb, &buf);
+    av_free(buf);
+    avformat_free_context(s);
+}
+
 static void init_fps(int bf, int audio_preroll, int fps, int id3)
 {
     AVStream *st;
@@ -484,6 +524,23 @@ static void mux_id3(void)
     pkt->size = 8;
 
     av_write_frame(ctx, pkt);
+}
+
+static void mux_raw(int stream_index, int64_t dts, int64_t pkt_duration)
+{
+    uint8_t pktdata[8] = { 0 };
+    av_packet_unref(pkt);
+
+    pkt->dts = pkt->pts = dts;
+    pkt->stream_index = stream_index;
+    pkt->duration = pkt_duration;
+    pkt->flags |= AV_PKT_FLAG_KEY;
+
+    AV_WB32(pktdata + 4, pkt->pts);
+    pkt->data = pktdata;
+    pkt->size = 8;
+
+    av_interleaved_write_frame(ctx, pkt);
 }
 
 static void mux_gops(int n)
@@ -797,6 +854,18 @@ int main(int argc, char **argv)
         test_global_sidx("frag_keyframe+empty_moov+global_sidx");
         test_global_sidx("frag_keyframe+delay_moov+global_sidx");
         goto end;
+    }
+
+    test_mp4_only_tags("psp");
+    test_mp4_only_tags("ismv");
+    test_audio_tag("mp4", AV_CODEC_ID_FLAC, FF_COMPLIANCE_NORMAL, "flac", "fLaC");
+    test_audio_tag("mp4", AV_CODEC_ID_OPUS, FF_COMPLIANCE_NORMAL, "opus", "Opus");
+    test_audio_tag("mp4", AV_CODEC_ID_ALAC, FF_COMPLIANCE_NORMAL, "ALAC", "alac");
+    if (av_guess_format("mov", NULL, NULL)) {
+        test_audio_tag("mov", AV_CODEC_ID_FLAC, FF_COMPLIANCE_NORMAL, "fLaC", "flac");
+        test_audio_tag("mov", AV_CODEC_ID_OPUS, FF_COMPLIANCE_NORMAL, "Opus", "opus");
+        test_audio_tag("mov", AV_CODEC_ID_FLAC, FF_COMPLIANCE_UNOFFICIAL, "fLaC", "fLaC");
+        test_audio_tag("mov", AV_CODEC_ID_OPUS, FF_COMPLIANCE_UNOFFICIAL, "Opus", "Opus");
     }
 
     // Write a fragmented file with an initial moov and no samples.
@@ -1252,6 +1321,29 @@ int main(int argc, char **argv)
         finish();
         close_out();
     }
+
+    // Flush a fragment while a packet is still queued in the interleaver
+    // behind the samples already written for its track. The first fragment
+    // ends on a video sample claiming a duration of ten frames, so the next
+    // fragment's samples are moved past their real dts when written. The
+    // queued video packet must not end the track before them.
+    init_out("frag-end-behind-queued");
+    av_dict_set(&opts, "movflags", "+frag_custom+empty_moov+default_base_moof", 0);
+    init(0, 0);
+    mux_raw(1, 0, audio_duration);
+    mux_raw(0, 0, duration);
+    mux_raw(0, duration, duration);
+    mux_raw(0, 2 * duration, 10 * duration);
+    mux_raw(1, 3675, audio_duration);
+    av_interleaved_write_frame(ctx, NULL);
+    av_write_frame(ctx, NULL);
+    for (int i = 3; i < 7; i++)
+        mux_raw(0, i * duration, duration);
+    mux_raw(1, 9555, audio_duration);
+    mux_raw(0, 7 * duration, duration);
+    av_write_frame(ctx, NULL);
+    finish();
+    close_out();
 
     test_failed_staged_moof();
 

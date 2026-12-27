@@ -140,10 +140,10 @@ typedef struct FFFormatContext {
      */
     int seek_has_preroll_flag;
     /**
-     * The requested timestamp of that seek, before the pre-roll moves it
-     * back, and its lower bound, INT64_MIN when it has none, in the time
-     * base of the seek. The first whole picture decoded from the keyframe
-     * must come between them.
+     * The requested timestamp of the current seek, before the pre-roll moves
+     * it back, in the time base of the seek. With the pre-roll, seek_min_ts
+     * is its lower bound, INT64_MIN when it has none, and the first whole
+     * picture decoded from the keyframe must come between them.
      */
     int64_t seek_ts;
     int64_t seek_min_ts;
@@ -747,16 +747,35 @@ int ff_parse_opts_from_query_string(void *obj, const char *str, int allow_unknow
 /**
  * Make a RFC 4281/6381 like string describing a codec.
  *
- * @param logctx a context for potential log messages; if NULL, nothing is
- *               logged
+ * @param s output context describing the container and used for logging;
+ *          may be NULL when the container is unknown
  * @param par pointer to an AVCodecParameters struct describing the codec
  * @param frame_rate an optional pointer to AVRational for the frame rate,
  *                   for deciding the right profile for video codecs
  * @param out the AVBPrint to write the output to
  * @return <0 on error
  */
-int ff_make_codec_str(void *logctx, const AVCodecParameters *par,
+int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
                       const AVRational *frame_rate, struct AVBPrint *out);
+
+/**
+ * Check in an HLS or DASH muxer's init that a stream can have a codec string.
+ *
+ * @return <0 if it cannot, even with configuration from the first packet
+ */
+int ff_check_segment_codec(AVFormatContext *child, const AVStream *st);
+
+/**
+ * Make the codec string of a stream in an HLS or DASH segment muxer.
+ *
+ * An empty packet without configuration leaves the string empty, for the next packet.
+ *
+ * @param pkt first packet, which can bring the configuration, or NULL if there was none
+ * @return <0 if the codec has no string
+ */
+int ff_make_segment_codec_str(AVFormatContext *child, const AVStream *st,
+                              const AVPacket *pkt, const AVRational *frame_rate,
+                              char *str, int size);
 
 /**
  * Allocate copy of a structure and copy contents of an AVBPrint buffer to the

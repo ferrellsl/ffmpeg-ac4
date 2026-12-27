@@ -141,6 +141,10 @@ FATE_AAC_FIXED += fate-aac-fixed-al04_44
 fate-aac-fixed-al04_44: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al04_44.mp4
 fate-aac-fixed-al04_44: REF = $(SAMPLES)/aac/al04_44.s16
 
+FATE_AAC_FIXED += fate-aac-fixed-al04sf_48
+fate-aac-fixed-al04sf_48: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al04sf_48.mp4
+fate-aac-fixed-al04sf_48: REF = $(SAMPLES)/aac/al04sf_48.s16
+
 FATE_AAC_FIXED += fate-aac-fixed-al05_44
 fate-aac-fixed-al05_44: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al05_44.mp4
 fate-aac-fixed-al05_44: REF = $(SAMPLES)/aac/al05_44.s16
@@ -148,6 +152,10 @@ fate-aac-fixed-al05_44: REF = $(SAMPLES)/aac/al05_44.s16
 FATE_AAC_FIXED += fate-aac-fixed-al06_44
 fate-aac-fixed-al06_44: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al06_44.mp4
 fate-aac-fixed-al06_44: REF = $(SAMPLES)/aac/al06_44_reorder.s16
+
+FATE_AAC_FIXED += fate-aac-fixed-al07_96
+fate-aac-fixed-al07_96: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al07_96.mp4
+fate-aac-fixed-al07_96: REF = $(SAMPLES)/aac/al07_96_reorder.s16
 
 FATE_AAC_FIXED += fate-aac-fixed-al15_44
 fate-aac-fixed-al15_44: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al15_44.mp4
@@ -161,6 +169,14 @@ FATE_AAC_FIXED += fate-aac-fixed-al18_44
 fate-aac-fixed-al18_44: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al18_44.mp4
 fate-aac-fixed-al18_44: REF = $(SAMPLES)/aac/al18_44.s16
 
+FATE_AAC_FIXED += fate-aac-fixed-am00_88
+fate-aac-fixed-am00_88: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/am00_88.mp4
+fate-aac-fixed-am00_88: REF = $(SAMPLES)/aac/am00_88.s16
+
+FATE_AAC_FIXED += fate-aac-fixed-am05_44
+fate-aac-fixed-am05_44: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/am05_44.mp4
+fate-aac-fixed-am05_44: REF = $(SAMPLES)/aac/am05_44_reorder.s16
+
 FATE_AAC_FIXED += fate-aac-fixed-al_sbr_hq_cm_48_2
 fate-aac-fixed-al_sbr_hq_cm_48_2: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al_sbr_cm_48_2.mp4
 fate-aac-fixed-al_sbr_hq_cm_48_2: REF = $(SAMPLES)/aac/al_sbr_hq_cm_48_2.s16
@@ -172,13 +188,13 @@ fate-aac-fixed-al_sbr_hq_cm_48_5.1: REF = $(SAMPLES)/aac/al_sbr_hq_cm_48_5.1_reo
 FATE_AAC_FIXED += fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48
 fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al_sbr_sr_48_2_fsaac48.mp4
 fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: REF = $(SAMPLES)/aac/al_sbr_hq_sr_48_2_fsaac48.s16
-fate-aac-fixed-al_sbr_hq_cm_48_2: SIZE_TOLERANCE = 3848
+fate-aac-fixed-al_sbr_hq_cm_48_2 fate-aac-fixed-al_sbr_ps_06_ur: SIZE_TOLERANCE = 3848
 fate-aac-fixed-al_sbr_hq_cm_48_5.1: SIZE_TOLERANCE = 11544
 fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: SIZE_TOLERANCE = 1924
 
-#FATE_AAC_FIXED += fate-aac-fixed-al_sbr_ps_06_ur
-#fate-aac-fixed-al_sbr_ps_06_ur: CMD = pcm -c aac_fixed-i $(TARGET_SAMPLES)/aac/al_sbr_ps_06_new.mp4
-#fate-aac-fixed-al_sbr_ps_06_ur: REF = $(SAMPLES)/aac/al_sbr_ps_06_ur.s16
+FATE_AAC_FIXED += fate-aac-fixed-al_sbr_ps_06_ur
+fate-aac-fixed-al_sbr_ps_06_ur: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al_sbr_ps_06_new.mp4
+fate-aac-fixed-al_sbr_ps_06_ur: REF = $(SAMPLES)/aac/al_sbr_ps_06_ur.s16
 
 FATE_AAC_FIXED += fate-aac-fixed-ap05_48
 fate-aac-fixed-ap05_48: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/ap05_48.mp4
@@ -381,6 +397,14 @@ fate-aac-latm-sbr-drain: CMD = probeframes -select_streams a:0 -show_entries fra
 # The FAAC priming marker must skip the incoming LC unit, not the held HE unit.
 FATE_AAC_ADTS_PROBE-$(call DEMDEC, AAC, AAC, FFPROBE AAC_PARSER CONCAT_PROTOCOL) += fate-aac-adts-splice-faac
 fate-aac-adts-splice-faac: CMD = probeframes -select_streams a:0 -show_entries frame=pts,nb_samples -of csv=p=0 "concat:$(TARGET_SAMPLES)/audiomatch/tones_afconvert_44100_stereo_aac_he.adts|$(TARGET_SAMPLES)/audiomatch/tones_faac_44100_stereo_aac_lc.adts" | awk -F, "\$$1 >= 57671680 && \$$1 <= 60948480"
+
+FATE_AAC_ADTS_PROBE-$(call DEMDEC, AAC MOV, AAC, FFPROBE AAC_PARSER) += fate-aac-ps-profile
+fate-aac-ps-profile: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -codec_whitelist aac \
+    -show_entries stream=profile -of csv=p=0 $(TARGET_SAMPLES)/audiomatch/tones_afconvert_44100_stereo_aac_he2.adts && \
+    run ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -codec_whitelist aac \
+    -show_entries stream=profile -of csv=p=0 $(TARGET_SAMPLES)/audiomatch/tones_afconvert_44100_stereo_aac_he2.m4a && \
+    run ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -codec_whitelist aac \
+    -show_entries stream=profile -of csv=p=0 $(TARGET_SAMPLES)/audiomatch/tones_afconvert_44100_mono_aac_he.m4a
 
 FATE_SAMPLES_FFPROBE += $(FATE_AAC_PREROLL-yes) $(FATE_AAC_LATM_PROBE-yes) $(FATE_AAC_ADTS_PROBE-yes)
 

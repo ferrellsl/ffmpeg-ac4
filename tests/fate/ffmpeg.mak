@@ -16,6 +16,11 @@ fate-ffmpeg-filter_colorkey: CMD = framecrc -auto_conversion_filters -idct simpl
 FATE_FFMPEG-$(call FILTERFRAMECRC, COLOR) += fate-ffmpeg-lavfi
 fate-ffmpeg-lavfi: CMD = framecrc -lavfi color=d=1:r=5 -fflags +bitexact
 
+# -reinit_filter 0 keeps the graph when the size changes, so n keeps counting
+FATE_FFMPEG-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SENDCMD CROP, LAVFI_INDEV WRAPPED_AVFRAME_DECODER FILE_PROTOCOL) += fate-ffmpeg-noreinit-resize
+fate-ffmpeg-noreinit-resize: tests/data/filtergraphs/noreinit-resize
+fate-ffmpeg-noreinit-resize: CMD = framecrc -reinit_filter 0 -f lavfi -graph_file $(TARGET_PATH)/tests/data/filtergraphs/noreinit-resize -i dummy -vf crop=16:8:2*n:0
+
 FATE_FFMPEG-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SETPARAMS SCALE, LAVFI_INDEV WRAPPED_AVFRAME_DECODER MPEG2VIDEO_ENCODER) += fate-ffmpeg-chroma-location
 fate-ffmpeg-chroma-location: CMD = framecrc -auto_conversion_filters -f lavfi -i testsrc2=s=64x64:r=25:d=1,format=yuv420p,setparams=chroma_location=topleft -sws_flags +accurate_rnd+bitexact -flags +bitexact -idct simple -dct fastint -threads 1 -c:v mpeg2video -qscale:v 2 -frames:v 1
 
@@ -28,6 +33,11 @@ $(FATE_SPEEDHQ_MB_QUANT): CMP = grep
 $(FATE_SPEEDHQ_MB_QUANT): REF = SpeedHQ does not support macroblock quantization
 fate-ffmpeg-speedhq-qp-rd: CMD = ffmpeg -f lavfi -i testsrc2=s=32x32,format=yuv444p -frames:v 1 -c:v speedhq -q:v 12 -mbd rd -mpv_flags +qp_rd -f null -; test $$? -ne 0
 fate-ffmpeg-speedhq-masking: CMD = ffmpeg -f lavfi -i testsrc2=s=128x128,format=yuv444p -frames:v 1 -c:v speedhq -b:v 100k -lumi_mask 5 -f null -; test $$? -ne 0
+
+# DefineBitsLossless2, 3x1024 red/green checkerboard, alpha 64/192. Row padding totals one palette.
+SWF_PAL8 = data:application/octet-stream;base64,RldTCU8AAACAAAAB4AACgAAAGQEAPwkwAAAAAQADAwAABAF42u3FgQkAQAgDsbqZo/9oL44hoUfTSefNKtMeSZIkSZI86gcc+AgBQAAAAA==
+FATE_FFMPEG-$(call ENCMUX, RAWVIDEO, FRAMECRC, RAWVIDEO_DECODER SWF_DEMUXER ZLIB DATA_PROTOCOL PIPE_PROTOCOL) += fate-swf-pal8
+fate-swf-pal8: CMD = framecrc -f swf -i "$(SWF_PAL8)" -pix_fmt +pal8
 
 # Odd dimensions: Quality Stats and the RD MB decision must include the last chroma sample.
 FATE_FFMPEG-$(call ENCMUX, MPEG4, FRAMECRC, COLOR_FILTER FORMAT_FILTER GEQ_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-mpeg4-odd-psnr
@@ -689,11 +699,11 @@ fate-ffmpeg-mjpeg-empty-pass: CMD = framecrc -cpuflags 0 -f lavfi -i "testsrc2=s
 
 # Preserve an exclusive sub-microsecond cutoff after filtergraph reinit.
 FATE_FFMPEG-$(call FILTERFRAMECRC, TESTSRC2 SCALE SETTB SETPTS TRIM, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-ffmpeg-input-t-reinit
-fate-ffmpeg-input-t-reinit: CMD = framecrc -copyts -t 0.2 -f lavfi -i "testsrc2=s=64x64:r=10:d=1,scale=eval=frame:w=if(lt(n\,2)\,64\,32):h=-2:flags=neighbor+bitexact,settb=1/1000000000,setpts=PTS+600" -sws_flags neighbor+bitexact -enc_time_base filter -fps_mode passthrough
+fate-ffmpeg-input-t-reinit: CMD = framecrc -copyts -t 0.2 -f lavfi -i "testsrc2=s=64x64:r=10:d=1,scale=eval=frame:w=if(lt(n\,1)\,64\,32):h=-2:flags=neighbor+bitexact,settb=1/1000000000,setpts=PTS+600" -sws_flags neighbor+bitexact -enc_time_base filter -fps_mode passthrough
 
 # An auto-inserted resampler can change the sample rate before input trim.
 FATE_FFMPEG-$(call FILTERFRAMECRC, SINE AFORMAT ARESAMPLE ATRIM, LAVFI_INDEV PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER) += fate-ffmpeg-input-t-reinit-aresample
 fate-ffmpeg-input-t-reinit-aresample: CMD = framecrc -auto_conversion_filters -copyts -t 0.6 -f lavfi -i "sine=f=0:r=8000:d=1:samples_per_frame=800" -af aformat=sample_rates=16000 -reinit_opts:a "pts=200000|force_reinit=1"
 
-FATE_FFMPEG-$(call TRANSCODE, MPEG2VIDEO, MPEG1SYSTEM MPEGPS, LAVFI_INDEV TESTSRC2_FILTER) += fate-ffmpeg-reinit-opts
+FATE_FFMPEG-$(call TRANSCODE, MPEG2VIDEO, MPEG1SYSTEM MPEGPS, LAVFI_INDEV TESTSRC2_FILTER SCALE_FILTER) += fate-ffmpeg-reinit-opts
 fate-ffmpeg-reinit-opts: CMD = transcode lavfi "testsrc2=s=128x128:r=25:d=2,format=yuv420p" mpeg "-c:v mpeg2video -g 50 -b:v 200k -reinit_opts:v pts=960000|b=400k" "-c:v copy"

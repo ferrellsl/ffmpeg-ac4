@@ -112,6 +112,7 @@ static int set_codec_from_probe_data(AVFormatContext *s, AVStream *st,
         { "ac3",        AV_CODEC_ID_AC3,          AVMEDIA_TYPE_AUDIO    },
         { "aptx",       AV_CODEC_ID_APTX,         AVMEDIA_TYPE_AUDIO    },
         { "av1",        AV_CODEC_ID_AV1,          AVMEDIA_TYPE_VIDEO    },
+        { "dra",        AV_CODEC_ID_DRA,          AVMEDIA_TYPE_AUDIO    },
         { "dts",        AV_CODEC_ID_DTS,          AVMEDIA_TYPE_AUDIO    },
         { "dvbsub",     AV_CODEC_ID_DVB_SUBTITLE, AVMEDIA_TYPE_SUBTITLE },
         { "dvbtxt",     AV_CODEC_ID_DVB_TELETEXT, AVMEDIA_TYPE_SUBTITLE },
@@ -2358,7 +2359,8 @@ static int has_codec_parameters(const AVStream *st, const char **errmsg_ptr)
         FAIL("unknown codec");
     switch (avctx->codec_type) {
     case AVMEDIA_TYPE_AUDIO:
-        if (!avctx->frame_size && determinable_frame_size(avctx))
+        if (sti->info->found_decoder >= 0 &&
+            !avctx->frame_size && determinable_frame_size(avctx))
             FAIL("unspecified frame size");
         if (sti->info->found_decoder >= 0 &&
             avctx->sample_fmt == AV_SAMPLE_FMT_NONE)
@@ -2994,6 +2996,13 @@ int avformat_find_stream_info(AVFormatContext *ic, AVDictionary **options)
 
             if (!has_codec_parameters(st, NULL))
                 break;
+            /* The MPEG audio parser may need more than one header to
+             * correct the layer reported by the container. It sets
+             * duration once it has confirmed the layer. */
+            if (sti->info->found_decoder < 0 && sti->need_parsing &&
+                sti->parser && !sti->parser->duration &&
+                !sti->avctx->frame_size && determinable_frame_size(sti->avctx))
+                break;
             /* If the timebase is coarse (like the usual millisecond precision
              * of mkv), we need to analyze more frames to reliably arrive at
              * the correct fps. */
@@ -3211,7 +3220,8 @@ int avformat_find_stream_info(AVFormatContext *ic, AVDictionary **options)
          * the channel configuration and does not only trust the values from
          * the container. */
         try_decode_frame(ic, st, pkt,
-                         (options && i < orig_nb_streams) ? &options[i] : NULL);
+                         (options && pkt->stream_index < orig_nb_streams) ?
+                         &options[pkt->stream_index] : NULL);
 
         if (ic->flags & AVFMT_FLAG_NOBUFFER)
             av_packet_unref(pkt1);

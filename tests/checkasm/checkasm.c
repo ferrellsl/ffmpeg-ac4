@@ -243,6 +243,7 @@ static const CheckasmTest tests[] = {
     #endif
     #if CONFIG_VVC_DECODER
         { "vvc_alf", checkasm_check_vvc_alf },
+        { "vvc_itx", checkasm_check_vvc_itx },
         { "vvc_mc",  checkasm_check_vvc_mc  },
         { "vvc_pred", checkasm_check_vvc_pred },
         { "vvc_sao", checkasm_check_vvc_sao },
@@ -306,6 +307,9 @@ static const CheckasmTest tests[] = {
     #if CONFIG_SOBEL_FILTER
         { "vf_sobel", checkasm_check_vf_sobel },
     #endif
+#endif
+#if CONFIG_SWRESAMPLE
+    { "swri_audio_convert", checkasm_check_swri_audio_convert },
 #endif
 #if CONFIG_SWSCALE
     { "sw_gbrp", checkasm_check_sw_gbrp },

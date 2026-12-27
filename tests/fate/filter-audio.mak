@@ -318,6 +318,13 @@ $(FATE_ASEGMENT): SRC = $(TARGET_PATH)/tests/data/asynth-44100-2.wav
 
 FATE_AFILTER-$(call FILTERDEMDECENCMUX, ASEGMENT, WAV, PCM_S16LE, PCM_S16LE, WAV) += $(FATE_ASEGMENT)
 
+# The 2500-sample boundary splits a frame after the first output closes.
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ASEGMENT ATRIM ARESAMPLE) += fate-filter-asegment-early-eof
+fate-filter-asegment-early-eof: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,127)/128:s=8000:d=0.5:n=1024,asegment=samples=2500[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+# the last source frame is split across all four outputs
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ASEGMENT ARESAMPLE) += fate-filter-asegment-last-frame
+fate-filter-asegment-last-frame: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,127)/128:s=8000:d=0.5:n=1024,asegment=samples=3100|3400|3800[a][b][c][d]" -map "[a]" -map "[b]" -map "[c]" -map "[d]"
+
 FATE_FILTER_CHANNELMAP += fate-filter-channelmap-one-int
 fate-filter-channelmap-one-int: tests/data/filtergraphs/channelmap_one_int
 fate-filter-channelmap-one-int: SRC = $(TARGET_PATH)/tests/data/asynth-44100-6.wav
@@ -340,6 +347,42 @@ FATE_AFILTER-$(call FILTERDEMDECENCMUX, CHANNELSPLIT ASETNSAMPLES ARESAMPLE, WAV
 fate-filter-channelsplit: SRC = $(TARGET_PATH)/tests/data/asynth-44100-2.wav
 fate-filter-channelsplit: tests/data/asynth-44100-2.wav
 fate-filter-channelsplit: CMD = fmtstdout streamhash -auto_conversion_filters -i $(SRC) -filter_complex asetnsamples=n=1024:p=0,channelsplit
+
+# one output closes early, the other one still gets all 4000 samples
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC CHANNELSPLIT ATRIM ARESAMPLE) += fate-filter-channelsplit-early-eof
+fate-filter-channelsplit-early-eof: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0.25|0.5:s=8000:d=0.5,channelsplit[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ACROSSOVER ATRIM ARESAMPLE) += fate-filter-acrossover-early-eof
+fate-filter-acrossover-early-eof: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0:s=8000:d=0.5,acrossover=split=1000[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+
+# metadata=1 splits the input into 100 ms blocks, all 7 have to come out although the source has ended
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 CROP ARESAMPLE) += fate-filter-ebur128-blocks
+fate-filter-ebur128-blocks: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,127)/128|mod(n\,113)/128:s=8000:d=0.7:n=5600,ebur128=video=1:metadata=1[v][a];[v]crop=16:16:0:0[b]" -map "[a]" -map "[b]"
+
+FATE_EARLY_EOF_APHASEMETER = $(addprefix fate-filter-aphasemeter-early-eof-, audio video)
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC APHASEMETER ATRIM TRIM ARESAMPLE) += $(FATE_EARLY_EOF_APHASEMETER)
+$(FATE_EARLY_EOF_APHASEMETER): SRC_GRAPH = aevalsrc=mod(n\,127)/128|mod(n\,127)/128:s=8000:d=0.35:n=1024,aphasemeter=size=80x40
+fate-filter-aphasemeter-early-eof-audio: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+fate-filter-aphasemeter-early-eof-video: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[a][v];[v]trim=end_frame=1[b]" -map "[a]" -map "[b]"
+
+# shorter than the 400 ms window, so the loudness in the picture does not depend on the samples
+FATE_EARLY_EOF_EBUR128 = $(addprefix fate-filter-ebur128-early-eof-, audio audio-blocks video)
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 ATRIM TRIM ARESAMPLE) += $(FATE_EARLY_EOF_EBUR128)
+$(FATE_EARLY_EOF_EBUR128): SRC_GRAPH = aevalsrc=mod(n\,127)/128|mod(n\,127)/128:s=48000:d=0.35:n=$(BLOCK),ebur128=video=1
+fate-filter-ebur128-early-eof-audio: BLOCK = 4800
+fate-filter-ebur128-early-eof-audio-blocks fate-filter-ebur128-early-eof-video: BLOCK = 16800
+fate-filter-ebur128-early-eof-audio: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[b][a0];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+fate-filter-ebur128-early-eof-audio-blocks: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH):metadata=1[b][a0];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+fate-filter-ebur128-early-eof-video: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[v][a];[v]trim=end_frame=1[b]" -map "[a]" -map "[b]"
+
+# checks only that all 7 blocks have a loudness, also those after the end of the video
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 AMETADATA CROP TRIM ARESAMPLE) += fate-filter-ebur128-video-metadata
+fate-filter-ebur128-video-metadata: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,127)/128|mod(n\,113)/128:s=8000:d=0.7:n=5600,ebur128=video=1:metadata=1[v][a0];[a0]ametadata=select:key=lavfi.r128.M[a];[v]crop=16:16:0:0,trim=end_frame=3[b]" -map "[a]" -map "[b]"
+
+# fps repeats the last picture until the end time of the video
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC APHASEMETER FPS ARESAMPLE) += fate-filter-aphasemeter-eof-time
+fate-filter-aphasemeter-eof-time: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|0:s=8000:d=0.35:n=1024,aphasemeter=size=80x40[a][v];[v]fps=50[b]" -map "[a]" -map "[b]"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 FPS ARESAMPLE) += fate-filter-ebur128-eof-time
+fate-filter-ebur128-eof-time: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|0:s=8000:d=0.35:n=1024,ebur128=video=1[v][a];[v]fps=20[b]" -map "[a]" -map "[b]"
 
 FATE_AFILTER-$(call FILTERDEMDECENCMUX, JOIN ARESAMPLE, WAV, PCM_S16LE, PCM_S16LE, PCM_S16LE) += fate-filter-join
 fate-filter-join: SRC1 = $(TARGET_PATH)/tests/data/asynth-44100-2.wav
@@ -448,6 +491,13 @@ fate-filter-atempo: CMD = pcm -i $(TARGET_PATH)/tests/data/asynth-44100-1.wav -a
 fate-filter-atempo: CMP = oneoff
 fate-filter-atempo: REF = $(SAMPLES)/filter-reference/atempo.pcm
 
+FATE_FILTER_AMOVIE_SEEK = fate-filter-amovie-seek fate-filter-amovie-seek-discontinuity
+fate-filter-amovie-seek-discontinuity: AMOVIE_OPTS = :discontinuity=1
+$(FATE_FILTER_AMOVIE_SEEK): SRC = $(TARGET_SAMPLES)/wav/200828-005.wav
+$(FATE_FILTER_AMOVIE_SEEK): REF = $(SRC_PATH)/tests/ref/fate/filter-amovie-seek
+$(FATE_FILTER_AMOVIE_SEEK): CMD = framecrc -f lavfi -i "amovie='$(SRC)':sp=12.1$(AMOVIE_OPTS)"
+FATE_AFILTER_SAMPLES-$(call FILTERDEMDEC, AMOVIE, WAV, PCM_S16LE, LAVFI_INDEV) += $(FATE_FILTER_AMOVIE_SEEK)
+
 fate-filter-aloop: CMD = framecrc -filter_complex "sine=r=48000:f=480:d=4,aloop=loop=4:start=48000:size=48000,asetnsamples=9600"
 FATE_AFILTER-$(call ALLYES, SINE_FILTER ALOOP_FILTER ASETNSAMPLES_FILTER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-filter-aloop
 
@@ -497,6 +547,32 @@ FATE_AFILTER-$(call FILTERFRAMECRC, SINE AFORMAT ASPLIT LOWPASS AMERGE AEVAL ARE
 
 fate-filter-biquads-tdi-disabled: CMD = framecrc -auto_conversion_filters -filter_complex "sine=f=440:r=48000:d=0.2,aformat=dblp,asplit[a][b];[b]lowpass=a=tdi:enable=0[y];[a][y]amerge,aeval=not(eq(val(0)\,val(1))):c=mono,aformat=s16"
 FATE_AFILTER-$(call FILTERFRAMECRC, SINE AFORMAT ASPLIT LOWPASS AMERGE AEVAL ARESAMPLE) += fate-filter-biquads-tdi-disabled
+
+# [x] ends in a short frame with loud samples past its end, [y] has that hop padded with silence
+# n=64 is the hop at 16 kHz, so the short frame reaches the filter without a copy
+LAST_FRAME_END    = 2583
+LAST_FRAME_SQUARE = 0.75*(2*mod(floor(n/5)\,2)-1)
+LAST_FRAME_SRC    = s=16000:n=64:d=0.2,aformat=fltp
+LAST_FRAME_TRIM   = atrim=end_sample=$(LAST_FRAME_END)
+LAST_FRAME_GRAPH  = aevalsrc=$(LAST_FRAME_SQUARE):$(LAST_FRAME_SRC),$(LAST_FRAME_TRIM),$(1)[x];aevalsrc=if(lt(n\,$(LAST_FRAME_END))\,$(LAST_FRAME_SQUARE)\,0):$(LAST_FRAME_SRC),$(1)[y];[x][y]amerge,aeval=not(eq(val(0)\,val(1))):c=mono,aformat=s16
+
+fate-filter-apsyclip-last-frame: CMD = framecrc -auto_conversion_filters -filter_complex "$(call LAST_FRAME_GRAPH,apsyclip=clip=0.25)"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ATRIM APSYCLIP AMERGE AEVAL ARESAMPLE) += fate-filter-apsyclip-last-frame
+
+fate-filter-adrc-last-frame: CMD = framecrc -auto_conversion_filters -filter_complex "$(call LAST_FRAME_GRAPH,adrc=transfer=min(p\,-24))"
+fate-filter-adrc-last-frame: REF = $(SRC_PATH)/tests/ref/fate/filter-apsyclip-last-frame
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ATRIM ADRC AMERGE AEVAL ARESAMPLE) += fate-filter-adrc-last-frame
+
+# 8 silent samples (the order) bring the delay line back to its start, so [y] is [x] delayed
+fate-filter-arls-delay-line: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,7)/8-0.375|mod(3*n\,11)/16-0.3125:s=16000:d=0.1,aformat=dblp,asplit[a0][a1];aevalsrc=mod(n\,5)/8-0.25|mod(5*n\,13)/16-0.375:s=16000:d=0.1,aformat=dblp,asplit[b0][b1];[a0][b0]arls=order=8,adelay=8S:all=1[x];[a1]adelay=8S:all=1[a2];[b1]adelay=8S:all=1[b2];[a2][b2]arls=order=8[y];[x][y]amerge,aeval=not(eq(val(0)\,val(2))*eq(val(1)\,val(3))):c=mono,aformat=s16"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ASPLIT ARLS ADELAY AMERGE AEVAL ARESAMPLE) += fate-filter-arls-delay-line
+
+# the normalized coefficients and the mix are powers of two, so every product is exact and FMA cannot change the output
+fate-filter-biquads-block: CMD = framecrc -filter_complex_threads 2 -lavfi "aevalsrc=(abs(mod(7*n\,64)-32)-16)/32+(mod(n\,5)-2)/16|(mod(11*n\,48)-24)/64:s=16000:d=0.3,biquad=b0=1:b1=1:b2=0.5:a0=2:a1=-1:a2=0.25:n=1:b=600:mix=0.5,aresample"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC BIQUAD ARESAMPLE) += fate-filter-biquads-block
+
+fate-filter-ahistogram-separate: CMD = framecrc -lavfi "aevalsrc=exprs=0.5|-0.25:s=6400:d=0.08,aresample,aformat=sample_fmts=fltp:channel_layouts=stereo,ahistogram=s=64x32:r=25:scale=lin:dmode=separate"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE AFORMAT AHISTOGRAM) += fate-filter-ahistogram-separate
 
 FATE_AFILTER-yes += fate-filter-formats
 fate-filter-formats: libavfilter/tests/formats$(EXESUF)
