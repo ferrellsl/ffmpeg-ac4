@@ -358,8 +358,10 @@ packet are decoded one after the other.
 @item -presentation @var{id}
 Decode the presentation with this @code{presentation_id}, the identifier MP4
 and DASH signal for it. In a stream whose presentations carry no identifier,
-it is their index. The default, -1, selects the first presentation that can be
-decoded and keeps to it, also when the presentations change order.
+it is their index. The default, -1, selects the first enabled presentation
+whose table of contents describes a supported type, and keeps to it, also when
+the presentations change order. If the audio of that presentation then uses a
+coding mode that is not supported, decoding fails: no other one is tried.
 
 @item -downmix @var{channel_layout}
 Downmix immersive audio to 5.1 or 7.1. Both @samp{5.1} and @samp{5.1(side)}
