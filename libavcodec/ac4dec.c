@@ -25,6 +25,7 @@
 #include "libavutil/channel_layout.h"
 #include "libavutil/crc.h"
 #include "libavutil/float_dsp.h"
+#include "libavutil/intmath.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mathematics.h"
 #include "libavutil/thread.h"
@@ -280,6 +281,7 @@ typedef struct SubstreamChannel {
     DECLARE_ALIGNED(32, float, Y_prev)[2][42][64];
     DECLARE_ALIGNED(32, float, qmf_sine)[2][42][64];
     DECLARE_ALIGNED(32, float, qmf_noise)[2][42][64];
+    uint64_t sine_over_fic[42];         ///< subbands of Y where a tone replaces the waveform-coded lines, per slot
 } SubstreamChannel;
 
 /* advanced joint channel coding: the signals within a frame */
@@ -5647,6 +5649,39 @@ static void generate_tones(AC4DecodeContext *s, SubstreamChannel *ssch)
     ssch->sine_idx_last = sine_idx(ssch->ctl.atsg_sig[ssch->ctl.aspx_num_env] * s->num_ts_in_ats - 1, s, ssch);
 }
 
+/* The subbands of an envelope, from sbx on, that have a tone and frequency-interleaved lines */
+static uint64_t sine_and_fic(const SubstreamChannel *ssch, int atsg)
+{
+    uint64_t mask = 0;
+
+    for (int sbg = 0; sbg < ssch->ctl.num_sbg_sig_highres; sbg++) {
+        if (!ssch->ctl.aspx_fic_used_in_sfb[sbg])
+            continue;
+        for (int sb = ssch->ctl.sbg_sig_highres[sbg] - ssch->ctl.sbx; sb < ssch->ctl.sbg_sig_highres[sbg + 1] - ssch->ctl.sbx; sb++) {
+            if (ssch->sine_idx_sb[atsg][sb])
+                mask |= UINT64_C(1) << sb;
+        }
+    }
+    return mask;
+}
+
+/* Adds one slot of the high band to the waveform-coded lines there. A tone takes precedence over
+ * lines that are frequency-interleaved (TS 103 190-1 5.7.6.5.2). */
+static void add_hf_slot(SubstreamChannel *ssch, int ts, int ts_y)
+{
+    for (uint64_t mask = ssch->sine_over_fic[ts_y]; mask; mask &= mask - 1) {
+        const int k = ff_ctzll(mask) + ssch->ctl.sbx;
+
+        ssch->Q[0][ts][k] = ssch->Q[1][ts][k] = 0.f;
+    }
+    for (int sb = 0; sb < ssch->ctl.num_sb_aspx; sb++) {
+        const int k = sb + ssch->ctl.sbx;
+
+        ssch->Q[0][ts][k] += ssch->Y[0][ts_y][sb] / 32768.f;
+        ssch->Q[1][ts][k] += ssch->Y[1][ts_y][sb] / 32768.f;
+    }
+}
+
 static void assemble_hf_signal(AC4DecodeContext *s, SubstreamChannel *ssch)
 {
     int atsg = 0;
@@ -5660,6 +5695,15 @@ static void assemble_hf_signal(AC4DecodeContext *s, SubstreamChannel *ssch)
             ssch->Y[0][ts][sb] = ssch->Y_prev[0][s->num_qmf_timeslots + ts][sb];
             ssch->Y[1][ts][sb] = ssch->Y_prev[1][s->num_qmf_timeslots + ts][sb];
         }
+        ssch->sine_over_fic[ts] = ssch->sine_over_fic[s->num_qmf_timeslots + ts];
+    }
+    for (int ts = ssch->ctl.atsg_sig[0] * s->num_ts_in_ats; ts < FF_ARRAY_ELEMS(ssch->sine_over_fic); ts++)
+        ssch->sine_over_fic[ts] = 0;
+    for (int env = 0; env < ssch->ctl.aspx_num_env; env++) {
+        const uint64_t mask = sine_and_fic(ssch, env);
+
+        for (int ts = ssch->ctl.atsg_sig[env] * s->num_ts_in_ats; ts < ssch->ctl.atsg_sig[env + 1] * s->num_ts_in_ats; ts++)
+            ssch->sine_over_fic[ts] = mask;
     }
 
     for (int ts = ssch->ctl.atsg_sig[0] * s->num_ts_in_ats;
@@ -5689,12 +5733,8 @@ static void assemble_hf_signal(AC4DecodeContext *s, SubstreamChannel *ssch)
     /* Waveform-coded lines above the crossover add to it, or replace it in the slots that are
      * time-interleaved. Y past the end of the frame is for the next one. */
     for (int ts = 0; ts < s->num_qmf_timeslots; ts++) {
-        if (ssch->ctl.aspx_tic_used_in_slot[ts / s->num_ts_in_ats])
-            continue;
-        for (int sb = ssch->ctl.sbx; sb < ssch->ctl.sbx + ssch->ctl.num_sb_aspx; sb++) {
-            ssch->Q[0][ts][sb] += ssch->Y[0][ts][sb-ssch->ctl.sbx] / 32768.f;
-            ssch->Q[1][ts][sb] += ssch->Y[1][ts][sb-ssch->ctl.sbx] / 32768.f;
-        }
+        if (!ssch->ctl.aspx_tic_used_in_slot[ts / s->num_ts_in_ats])
+            add_hf_slot(ssch, ts, ts);
     }
 }
 
@@ -5710,13 +5750,10 @@ static void aspx_conceal(AC4DecodeContext *s, SubstreamChannel *ssch)
 
     aspx_processing(s, ssch);
 
-    for (int ts = 0; ts < ssch->ctl.atsg_sig[0] * s->num_ts_in_ats; ts++) {
-        for (int sb = 0; sb < ssch->ctl.num_sb_aspx; sb++) {
-            ssch->Q[0][ts][sb + ssch->ctl.sbx] += ssch->Y[0][s->num_qmf_timeslots + ts][sb] / 32768.f;
-            ssch->Q[1][ts][sb + ssch->ctl.sbx] += ssch->Y[1][s->num_qmf_timeslots + ts][sb] / 32768.f;
-        }
-    }
+    for (int ts = 0; ts < ssch->ctl.atsg_sig[0] * s->num_ts_in_ats; ts++)
+        add_hf_slot(ssch, ts, s->num_qmf_timeslots + ts);
     memset(ssch->Y, 0, sizeof(ssch->Y));
+    memset(ssch->sine_over_fic, 0, sizeof(ssch->sine_over_fic));
 
     /* the generators run on through the interval of the lost frame as in generate_tones() and
      * generate_noise(), so that a tone keeps its phase */
