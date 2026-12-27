@@ -1,6 +1,6 @@
 FATE_AC4-$(call PCM, AC4, AC4, ARESAMPLE_FILTER) += fate-ac4-2ch
 fate-ac4-2ch: CMD = pcm -i $(TARGET_SAMPLES)/ac4/audio_id_2ch_2997fps.ac4 -frames:a 30
-fate-ac4-2ch: REF = $(SAMPLES)/ac4/audio_id_2ch_2997fps.pcm
+fate-ac4-2ch: REF = $(SAMPLES)/ac4/audio_id_2ch_2997fps_2.pcm
 
 # Two stereo tracks in five presentations: EMDF data only, then with presentation_id
 # 3 the second track with the unknown version 3, 2 7.1 (not supported), 1 the first
@@ -8,22 +8,22 @@ fate-ac4-2ch: REF = $(SAMPLES)/ac4/audio_id_2ch_2997fps.pcm
 # default is the first one that can be decoded, and stays the same presentation.
 FATE_AC4-$(call PCM, AC4, AC4, ARESAMPLE_FILTER) += fate-ac4-presentation-default
 fate-ac4-presentation-default: CMD = pcm -i $(TARGET_SAMPLES)/ac4/presentations.ac4 -frames:a 30
-fate-ac4-presentation-default: REF = $(SAMPLES)/ac4/audio_id_2ch_2997fps.pcm
+fate-ac4-presentation-default: REF = $(SAMPLES)/ac4/audio_id_2ch_2997fps_2.pcm
 
 # The second track, presentation_id 0, with one lost frame, which is concealed,
 # then 20, after which decoding starts again at the I-frame 30, without the latency
 # of the decoder, as at the start.
 FATE_AC4-$(call PCM, AC4, AC4, NOISE_BSF ARESAMPLE_FILTER) += fate-ac4-presentation-id-loss
 fate-ac4-presentation-id-loss: CMD = pcm -presentation 0 -bsf:a "noise=drop=eq(n\,4)+between(n\,10\,29)" -i $(TARGET_SAMPLES)/ac4/presentations.ac4
-fate-ac4-presentation-id-loss: REF = $(SAMPLES)/ac4/presentations_loss.pcm
+fate-ac4-presentation-id-loss: REF = $(SAMPLES)/ac4/presentations_loss_2.pcm
 
 FATE_AC4-$(call PCM, MOV, AC4, ARESAMPLE_FILTER) += fate-ac4-514ch
 fate-ac4-514ch: CMD = pcm -i $(TARGET_SAMPLES)/ac4/audio_id_514ch_25fps.mp4 -frames:a 15
-fate-ac4-514ch: REF = $(SAMPLES)/ac4/audio_id_514ch_25fps.pcm
+fate-ac4-514ch: REF = $(SAMPLES)/ac4/audio_id_514ch_25fps_2.pcm
 
 FATE_AC4-$(call PCM, MOV, AC4, ARESAMPLE_FILTER) += fate-ac4-514ch-downmix
 fate-ac4-514ch-downmix: CMD = pcm -downmix 5.1 -i $(TARGET_SAMPLES)/ac4/audio_id_514ch_25fps.mp4 -frames:a 15
-fate-ac4-514ch-downmix: REF = $(SAMPLES)/ac4/audio_id_514ch_25fps_downmix.pcm
+fate-ac4-514ch-downmix: REF = $(SAMPLES)/ac4/audio_id_514ch_25fps_downmix_2.pcm
 
 # The decoder works in floating point, so compare against reference PCM
 # instead of checksums.
