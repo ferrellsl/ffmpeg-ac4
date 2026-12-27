@@ -235,7 +235,7 @@ typedef struct SubstreamChannel {
     float   chirp_arr_prev[6];
     float   est_sig_sb[5][64];
     float   sine_idx_sb[5][64];
-    float   sine_idx_sb_prev[5][64];
+    uint64_t sine_prev;                 ///< QMF subbands with a tone in the last envelope of the previous interval
     float   sine_area_sb[5][64];
     float   sine_lev_sb[5][64];
     float   noise_lev_sb[5][64];
@@ -5451,7 +5451,7 @@ static void add_sinusoids(AC4DecodeContext *s, SubstreamChannel *ssch)
             /* Map sinusoid markers to QMF subbands */
             for (int sb = ssch->ctl.sbg_sig_highres[sbg]-ssch->ctl.sbx; sb < ssch->ctl.sbg_sig_highres[sbg+1]-ssch->ctl.sbx; sb++) {
                 if ((sb == sb_mid) && ((atsg >= ssch->ctl.aspx_tsg_ptr) || (p_sine_at_end == 0)
-                                       || ssch->sine_idx_sb_prev[ssch->ctl.aspx_num_env_prev-1][sb])) {
+                                       || (ssch->sine_prev >> (sb + ssch->ctl.sbx) & 1))) {
                     ssch->sine_idx_sb[atsg][sb] = ssch->ctl.aspx_add_harmonic[sbg];
                 } else {
                     ssch->sine_idx_sb[atsg][sb] = 0;
@@ -5460,7 +5460,12 @@ static void add_sinusoids(AC4DecodeContext *s, SubstreamChannel *ssch)
         }
     }
 
-    memcpy(ssch->sine_idx_sb_prev, ssch->sine_idx_sb, sizeof(ssch->sine_idx_sb));
+    /* by QMF subband and not relative to sbx, as the range of the next interval can differ */
+    ssch->sine_prev = 0;
+    for (int sb = 0; sb < ssch->ctl.num_sb_aspx; sb++) {
+        if (ssch->sine_idx_sb[ssch->ctl.aspx_num_env - 1][sb])
+            ssch->sine_prev |= UINT64_C(1) << (sb + ssch->ctl.sbx);
+    }
 
     for (int atsg = 0; atsg < ssch->ctl.aspx_num_env; atsg++) {
         for (int sbg = 0; sbg < ssch->ctl.num_sbg_sig[atsg]; sbg++) {
@@ -5722,7 +5727,6 @@ static void aspx_conceal(AC4DecodeContext *s, SubstreamChannel *ssch)
 
     memmove(ssch->qscf_sig_sbg[0], ssch->qscf_sig_sbg[env], sizeof(ssch->qscf_sig_sbg[0]));
     memmove(ssch->qscf_noise_sbg[0], ssch->qscf_noise_sbg[noise], sizeof(ssch->qscf_noise_sbg[0]));
-    memmove(ssch->sine_idx_sb_prev[0], ssch->sine_idx_sb_prev[env], sizeof(ssch->sine_idx_sb_prev[0]));
 }
 
 /* A-SPX of one channel coded alone (aspx_data_1ch) */
