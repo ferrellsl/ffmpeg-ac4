@@ -259,8 +259,8 @@ typedef struct SubstreamChannel {
     /* A-CPL module state (TS 103 190-1 5.7.7), kept in the module's first input channel */
     float   acpl_alpha_prev[64];        ///< dequantized alpha per QMF subband, end of the previous frame
     float   acpl_beta_prev[64];
-    float   acpl_xhist[2][64][16];      ///< decorrelator input, the last 16 QMF time slots (re, im)
-    float   acpl_yhist[2][64][8];       ///< decorrelator output, the last 8 time slots
+    DECLARE_ALIGNED(32, float, acpl_xhist)[2][19][64]; ///< decorrelator input after the delay of each subband (re, im)
+    DECLARE_ALIGNED(32, float, acpl_yhist)[2][7][64];  ///< decorrelator output, the last 7 QMF time slots
     float   acpl_peak_decay[15];        ///< transient ducker state
     float   acpl_smooth[15];
     float   acpl_smooth_peak_diff[15];
@@ -636,8 +636,11 @@ static av_cold void init_vlc(AC4VLC *vlc, VLCInitState *state, int bits, int nb_
                  codes, codes_wrap, codes_size)                                \
     init_vlc(vlc, &state, bits, nb_codes, lens, codes, codes_size)
 
+static av_cold void acpl_init_static_data(void);
+
 static av_cold void ac4_init_static_data(void)
 {
+    acpl_init_static_data();
     VLCInitState state = VLC_INIT_STATE(vlc_buf);
 
     INIT_VLC(&channel_mode_vlc, 9, sizeof(channel_mode_bits),
@@ -5968,8 +5971,27 @@ static const float acpl_decorr_a_k2[3][3] = {
     { 1.0000f, -0.6057f,  0.3804f },
 };
 
-#define ACPL_XHIST 16
-#define ACPL_YHIST 8
+#define ACPL_TAPS  7    // of the longest filter, besides the first
+#define ACPL_DELAY 12   // the longest one
+
+/* the filters by tap and QMF subband, b of the input and -a of the output */
+DECLARE_ALIGNED(32, static float, acpl_decorr_b)[3][ACPL_TAPS + 1][64];
+DECLARE_ALIGNED(32, static float, acpl_decorr_c)[3][ACPL_TAPS + 1][64];
+
+static av_cold void acpl_init_static_data(void)
+{
+    for (int d = 0; d < 3; d++) {
+        for (int sb = 0; sb < 64; sb++) {
+            const float *a = sb < 7 ? acpl_decorr_a_k0[d] : sb < 23 ? acpl_decorr_a_k1[d] : acpl_decorr_a_k2[d];
+            const int len  = sb < 7 ? 7 : sb < 23 ? 4 : 2;
+
+            for (int i = 0; i <= len; i++) {
+                acpl_decorr_b[d][i][sb] =  a[len - i];
+                acpl_decorr_c[d][i][sb] = -a[i];
+            }
+        }
+    }
+}
 
 /* pseudocode 121 and tables 203-206: alpha and beta of each parameter set, per parameter band */
 static void acpl_dequantize(Substream *ss, SubstreamChannel *ssch, int num_pset,
@@ -6051,41 +6073,33 @@ static void acpl_decorrelate(AC4DecodeContext *s, SubstreamChannel *st, int d,
                              float (*x)[42][64], float (*y)[42][64])
 {
     const int num_ts = s->num_qmf_timeslots;
+    LOCAL_ALIGNED_32(float, xb, [ACPL_TAPS + 42 + ACPL_DELAY], [64]);
+    LOCAL_ALIGNED_32(float, yb, [ACPL_TAPS + 42], [64]);
 
-    for (int sb = 0; sb < 64; sb++) {
-        const float *a;
-        int len, delay;
+    for (int c = 0; c < 2; c++) {
+        memcpy(xb, st->acpl_xhist[c], sizeof(st->acpl_xhist[c]));
+        memcpy(yb, st->acpl_yhist[c], sizeof(st->acpl_yhist[c]));
 
-        if (sb < 7) {
-            a = acpl_decorr_a_k0[d]; len = 7; delay = 7;
-        } else if (sb < 23) {
-            a = acpl_decorr_a_k1[d]; len = 4; delay = 10;
-        } else {
-            a = acpl_decorr_a_k2[d]; len = 2; delay = 12;
-        }
+        for (int ts = 0; ts < num_ts; ts++) {
+            float (*xp)[64] = xb + ACPL_TAPS + ts, (*yp)[64] = yb + ACPL_TAPS + ts;
 
-        for (int c = 0; c < 2; c++) {
-            float xb[ACPL_XHIST + 42], yb[ACPL_YHIST + 42];
+            memcpy(xp[7],       x[c][ts],      7 * sizeof(**xp));
+            memcpy(xp[10] + 7,  x[c][ts] + 7,  (23 - 7)  * sizeof(**xp));
+            memcpy(xp[12] + 23, x[c][ts] + 23, (64 - 23) * sizeof(**xp));
 
-            memcpy(xb, st->acpl_xhist[c][sb], sizeof(st->acpl_xhist[c][sb]));
-            memcpy(yb, st->acpl_yhist[c][sb], sizeof(st->acpl_yhist[c][sb]));
-            for (int ts = 0; ts < num_ts; ts++)
-                xb[ACPL_XHIST + ts] = x[c][ts][sb];
+            s->fdsp->vector_fmul(yp[0], xp[0], acpl_decorr_b[d][0], 64);
+            for (int i = 1; i <= ACPL_TAPS; i++) {
+                /* the coefficients of the shorter filters above are 0 */
+                const int len = i <= 2 ? 64 : i <= 4 ? 32 : 16;
 
-            for (int ts = 0; ts < num_ts; ts++) {
-                const float *xp = xb + ACPL_XHIST + ts - delay;   // x[ts - delay]
-                const float *yp = yb + ACPL_YHIST + ts;           // y[ts]
-                float acc = a[len] * xp[0];                       // b[0] = a[len]
-
-                for (int i = 1; i <= len; i++)
-                    acc += a[len - i] * xp[-i] - a[i] * yp[-i];   // b[i] = a[len - i]
-                yb[ACPL_YHIST + ts] = acc;                        // (a[0] = 1)
-                y[c][ts][sb] = acc;
+                s->fdsp->vector_fmul_add(yp[0], xp[-i], acpl_decorr_b[d][i], yp[0], len);
+                s->fdsp->vector_fmul_add(yp[0], yp[-i], acpl_decorr_c[d][i], yp[0], len);
             }
-
-            memcpy(st->acpl_xhist[c][sb], xb + num_ts, sizeof(st->acpl_xhist[c][sb]));
-            memcpy(st->acpl_yhist[c][sb], yb + num_ts, sizeof(st->acpl_yhist[c][sb]));
         }
+
+        memcpy(y[c], yb + ACPL_TAPS, num_ts * sizeof(*yb));
+        memcpy(st->acpl_xhist[c], xb + num_ts, sizeof(st->acpl_xhist[c]));
+        memcpy(st->acpl_yhist[c], yb + num_ts, sizeof(st->acpl_yhist[c]));
     }
 }
 
@@ -6093,12 +6107,17 @@ static void acpl_decorrelate(AC4DecodeContext *s, SubstreamChannel *st, int d,
 static void acpl_duck(AC4DecodeContext *s, SubstreamChannel *st, float (*u)[42][64])
 {
     const float ALPHA = 0.76592833836465f, ALPHA_SMOOTH = 0.25f, GAMMA = 1.5f, EPSILON = 1.0e-9f;
+    LOCAL_ALIGNED_32(float, g, [64]);
+    uint8_t band[64];
+
+    for (int sb = 0; sb < 64; sb++)
+        band[sb] = sb_to_pb(0, sb);
 
     for (int ts = 0; ts < s->num_qmf_timeslots; ts++) {
         float energy[15] = { 0 }, gain[15];
 
         for (int sb = 0; sb < 64; sb++)
-            energy[sb_to_pb(0, sb)] += u[0][ts][sb] * u[0][ts][sb] + u[1][ts][sb] * u[1][ts][sb];
+            energy[band[sb]] += u[0][ts][sb] * u[0][ts][sb] + u[1][ts][sb] * u[1][ts][sb];
 
         for (int pb = 0; pb < 15; pb++) {
             float peak = ALPHA * st->acpl_peak_decay[pb] < energy[pb] ? energy[pb] : ALPHA * st->acpl_peak_decay[pb];
@@ -6111,12 +6130,10 @@ static void acpl_duck(AC4DecodeContext *s, SubstreamChannel *st, float (*u)[42][
             st->acpl_smooth_peak_diff[pb] = diff;
         }
 
-        for (int sb = 0; sb < 64; sb++) {
-            const float g = gain[sb_to_pb(0, sb)];
-
-            u[0][ts][sb] *= g;
-            u[1][ts][sb] *= g;
-        }
+        for (int sb = 0; sb < 64; sb++)
+            g[sb] = gain[band[sb]];
+        for (int c = 0; c < 2; c++)
+            s->fdsp->vector_fmul(u[c][ts], u[c][ts], g, 64);
     }
 }
 
@@ -6131,6 +6148,11 @@ static void acpl_module(AC4DecodeContext *s, Substream *ss, int f, int r, int d,
     float alpha[2][16], beta[2][16];
     LOCAL_ALIGNED_32(float, x0, [2], [42][64]);
     LOCAL_ALIGNED_32(float, y0, [2], [42][64]);
+    LOCAL_ALIGNED_32(float, gain, [4], [64]);
+    uint8_t band[64];
+
+    for (int sb = 0; sb < 64; sb++)
+        band[sb] = sb_to_pb(ss->ctl.acpl_num_param_bands_id, sb);
 
     acpl_dequantize(ss, front, num_pset, alpha, beta);
 
@@ -6142,31 +6164,28 @@ static void acpl_module(AC4DecodeContext *s, Substream *ss, int f, int r, int d,
     acpl_decorrelate(s, front, d, x0, y0);
     acpl_duck(s, front, y0);
 
-    for (int sb = 0; sb < 64; sb++) {
-        const int pb = sb_to_pb(ss->ctl.acpl_num_param_bands_id, sb);
+    for (int ts = 0; ts < num_ts; ts++) {
+        for (int sb = 0; sb < 64; sb++) {
+            const float a = acpl_interpolate(s, front, num_pset, alpha, front->acpl_alpha_prev, band[sb], sb, ts);
+            const float b = acpl_interpolate(s, front, num_pset, beta, front->acpl_beta_prev, band[sb], sb, ts);
 
-        for (int ts = 0; ts < num_ts; ts++) {
-            const float a = acpl_interpolate(s, front, num_pset, alpha, front->acpl_alpha_prev, pb, sb, ts);
-            const float b = acpl_interpolate(s, front, num_pset, beta, front->acpl_beta_prev, pb, sb, ts);
-
-            for (int c = 0; c < 2; c++) {
-                const float xf = x0[c][ts][sb];
-                const float yv = y0[c][ts][sb];
-                const float z0 = 0.5f * (xf * (1.f + a) + yv * b);
-                const float z1 = 0.5f * (xf * (1.f - a) - yv * b);
-
-                front->Q[c][ts][sb] = z0 * front_gain;
-                rear->Q[c][ts][sb]  = z1 * rear_gain;
-            }
+            gain[0][sb] =  0.5f * front_gain * (1.f + a);
+            gain[1][sb] =  0.5f * front_gain * b;
+            gain[2][sb] =  0.5f * rear_gain  * (1.f - a);
+            gain[3][sb] = -0.5f * rear_gain  * b;
+        }
+        for (int c = 0; c < 2; c++) {
+            s->fdsp->vector_fmul(front->Q[c][ts], x0[c][ts], gain[0], 64);
+            s->fdsp->vector_fmul_add(front->Q[c][ts], y0[c][ts], gain[1], front->Q[c][ts], 64);
+            s->fdsp->vector_fmul(rear->Q[c][ts], x0[c][ts], gain[2], 64);
+            s->fdsp->vector_fmul_add(rear->Q[c][ts], y0[c][ts], gain[3], rear->Q[c][ts], 64);
         }
     }
 
     // pseudocode 110: the last parameter set, per subband, for the next frame's interpolation
     for (int sb = 0; sb < 64; sb++) {
-        const int pb = sb_to_pb(ss->ctl.acpl_num_param_bands_id, sb);
-
-        front->acpl_alpha_prev[sb] = alpha[num_pset - 1][pb];
-        front->acpl_beta_prev[sb]  = beta[num_pset - 1][pb];
+        front->acpl_alpha_prev[sb] = alpha[num_pset - 1][band[sb]];
+        front->acpl_beta_prev[sb]  = beta[num_pset - 1][band[sb]];
     }
 }
 
