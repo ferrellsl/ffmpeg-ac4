@@ -5255,40 +5255,39 @@ static void fcomplex_mul(float *r, float *i, float x, float yi, float u, float v
 
 static void get_covariance(AC4DecodeContext *s, SubstreamChannel *ssch)
 {
+    const int len = FFALIGN(ssch->ctl.sba, 16);
     int num_ts_ext;
     int ts_offset_hfadj = 4;
+    LOCAL_ALIGNED_32(float, re, [64]);
+    LOCAL_ALIGNED_32(float, im, [64]);
+    LOCAL_ALIGNED_32(float, im_neg, [64]);
 
     /* Create an additional delay of ts_offset_hfadj QMF time slots */
-    for (int sb = 0; sb < ssch->ctl.sba; sb++) {
-        int ts_offset_prev = s->num_qmf_timeslots - ts_offset_hfadj;
-
-        for (int ts = 0; ts < ts_offset_hfadj; ts++) {
-            ssch->Q_low_ext[0][ts][sb] = ssch->Q_low_prev[0][ts + ts_offset_prev][sb];
-            ssch->Q_low_ext[1][ts][sb] = ssch->Q_low_prev[1][ts + ts_offset_prev][sb];
-        }
-
-        for (int ts = 0; ts < s->num_qmf_timeslots + s->ts_offset_hfgen; ts++) {
-            ssch->Q_low_ext[0][ts + ts_offset_hfadj][sb] = ssch->Q_low[0][ts][sb];
-            ssch->Q_low_ext[1][ts + ts_offset_hfadj][sb] = ssch->Q_low[1][ts][sb];
-        }
+    for (int c = 0; c < 2; c++) {
+        memcpy(ssch->Q_low_ext[c][0], ssch->Q_low_prev[c][s->num_qmf_timeslots - ts_offset_hfadj],
+               ts_offset_hfadj * sizeof(ssch->Q_low_ext[c][0]));
+        memcpy(ssch->Q_low_ext[c][ts_offset_hfadj], ssch->Q_low[c][0],
+               (s->num_qmf_timeslots + s->ts_offset_hfgen) * sizeof(ssch->Q_low_ext[c][0]));
     }
 
     num_ts_ext = s->num_qmf_timeslots + s->ts_offset_hfgen + ts_offset_hfadj;
-    for (int sb = 0; sb < ssch->ctl.sba; sb++) {
-        for (int i = 0; i < 3; i++) {
-            for (int j = 1; j < 3; j++) {
-                ssch->cov[sb][i][j][0] = 0;
-                ssch->cov[sb][i][j][1] = 0;
-                for (int ts = ts_offset_hfadj; ts < num_ts_ext; ts += 2) {
-                    float re, im;
+    for (int i = 0; i < 3; i++) {
+        for (int j = 1; j < 3; j++) {
+            memset(re, 0, len * sizeof(*re));
+            memset(im, 0, len * sizeof(*im));
+            memset(im_neg, 0, len * sizeof(*im_neg));
+            for (int ts = ts_offset_hfadj; ts < num_ts_ext; ts += 2) {
+                const float *re0 = ssch->Q_low_ext[0][ts - 2 * i], *im0 = ssch->Q_low_ext[1][ts - 2 * i];
+                const float *re1 = ssch->Q_low_ext[0][ts - 2 * j], *im1 = ssch->Q_low_ext[1][ts - 2 * j];
 
-                    fcomplex_mul(&re, &im,
-                                 ssch->Q_low_ext[0][ts - 2*i][sb],  ssch->Q_low_ext[1][ts - 2*i][sb],
-                                 ssch->Q_low_ext[0][ts - 2*j][sb], -ssch->Q_low_ext[1][ts - 2*j][sb]);
-
-                    ssch->cov[sb][i][j][0] += re;
-                    ssch->cov[sb][i][j][1] += im;
-                }
+                s->fdsp->vector_fmul_add(re, re0, re1, re, len);
+                s->fdsp->vector_fmul_add(re, im0, im1, re, len);
+                s->fdsp->vector_fmul_add(im, im0, re1, im, len);
+                s->fdsp->vector_fmul_add(im_neg, re0, im1, im_neg, len);
+            }
+            for (int sb = 0; sb < ssch->ctl.sba; sb++) {
+                ssch->cov[sb][i][j][0] = re[sb];
+                ssch->cov[sb][i][j][1] = im[sb] - im_neg[sb];
             }
         }
     }
