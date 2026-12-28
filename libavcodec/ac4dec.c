@@ -434,6 +434,8 @@ typedef struct AC4DecodeContext {
     int             packet_counter;         ///< sequence counter of the frame before in the packet, or 0
     int             packet_rate_index;      ///< and its frame_rate_index
     int             packet_scheduled;       ///< the cuts of the packet are in cut
+    int64_t         packet_skip;            ///< to skip from the start of the packet
+    int             packet_skip_reason;
     int             num_qmf_timeslots;
     int             num_aspx_timeslots;
     int             num_ts_in_ats;
@@ -7221,21 +7223,38 @@ static int64_t following_samples(const AC4DecodeContext *s, const uint8_t *data,
     return samples;
 }
 
+/* Get what to skip from the start of a new packet. What is left of the skip of the packet before
+ * goes on in this one if none of that packet was decoded. */
+static void update_packet_skip(AC4DecodeContext *s, const AVPacket *avpkt)
+{
+    size_t size;
+    const uint8_t *side = av_packet_get_side_data(avpkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+
+    if (side && size >= 10 && AV_RL32(side)) {
+        s->packet_skip        = AV_RL32(side);
+        s->packet_skip_reason = side[8];
+    } else if (s->packet_scheduled) {
+        s->packet_skip = 0;
+    } else {
+        s->packet_skip = FFMAX(s->packet_skip - s->packet_samples, 0);
+    }
+}
+
 /* Schedule what to leave out of the output of a packet, before the output of the current frame, the
  * first one decoded or the first after a restart; it is followed by others from consumed on. The
  * output starts with the samples from before that frame, as many as the latency of the decoder. */
 static void schedule_cuts(AC4DecodeContext *s, const AVPacket *avpkt, int nb_samples, int consumed)
 {
     const int64_t latency = s->latency;
+    const int64_t skip = FFMAX(s->packet_skip - s->packet_samples, 0);
+    const int skip_reason = s->packet_skip_reason;
     const uint8_t *side;
-    int64_t skip = 0, padding = 0, total = nb_samples;
-    int skip_reason = 0, padding_reason = 0;
+    int64_t padding = 0, total = nb_samples;
+    int padding_reason = 0;
     size_t size;
 
     side = av_packet_get_side_data(avpkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
     if (side && size >= 10) {
-        skip           = FFMAX(AV_RL32(side) - s->packet_samples, 0);
-        skip_reason    = side[8];
         padding        = AV_RL32(side + 4);
         padding_reason = side[9];
     }
@@ -7332,7 +7351,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     const int selected_id = s->selected_id, sample_rate = avctx->sample_rate;
     const uint64_t layout = avctx->ch_layout.u.mask;
     int ret, index, offset, size, lost, iframe, restart, start_offset, nb_samples;
-    int rs_phase, rs_out5;
+    int rs_phase, rs_out5, parsed = 0;
     float rs_cutoff;
     int end = avpkt->size, consumed = avpkt->size;
     const SubstreamInfo *ssinfo;
@@ -7343,6 +7362,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     if (!avpkt->size)
         return drain_frame(avctx, frame, got_frame_ptr);
     if (avpkt->data != s->next_sync_frame) {
+        update_packet_skip(s, avpkt);
         s->packet_pts       = avpkt->pts;
         s->packet_samples   = 0;
         s->packet_phase     = s->rs_phase;
@@ -7384,6 +7404,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         ret = select_presentation(s, &p);
     if (ret < 0)
         goto skip;
+    parsed = 1;
     s->packet_samples += gap_samples(s->packet_counter, s->sequence_counter, s->iframe_global,
                                      s->packet_rate_index);
     s->packet_phase      = next_phase(s->sequence_counter, s->packet_phase);
@@ -7632,10 +7653,10 @@ fail:
         reset_substream(s);
     }
 skip:
-    if (ret >= 0) {
+    if (parsed)
         s->packet_samples += frame_samples(s->frame_rate_index, s->packet_phase);
+    if (ret >= 0)
         s->left_out = 1;
-    }
     /* the state is still that of the previous frame, so the next one will find this one missing,
      * and concealment and the drain go on at its rate */
     if (s->have_iframe) {
@@ -7656,6 +7677,7 @@ static av_cold void ac4_flush(AVCodecContext *avctx)
     s->sequence_counter_prev = 0;
     s->unsupported = 0;
     s->next_sync_frame = NULL;
+    s->packet_skip = 0;
     reset_substream(s);
 }
 
