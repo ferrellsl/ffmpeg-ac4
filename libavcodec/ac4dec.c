@@ -416,6 +416,7 @@ typedef struct AC4DecodeContext {
     int             rs_phase;               ///< t of TS 103 190-2 5.11, -1 before the first frame
     float           rs_cutoff;              ///< of the filter in rs_filter
     int             drain_samples;          ///< still to output at the end of the stream
+    int             draining;               ///< before a restart, drain_samples come first
     int             skip_latency;           ///< the next output is the first since a restart
     int             latency;                ///< decoder_latency() at the last restart
     /* what is left out of the output: the latency at the start, and the skip, the padding and the
@@ -7291,8 +7292,8 @@ static void skip_lost_output(AC4DecodeContext *s, int sequence_counter)
     s->anchor_samples += n;
 }
 
-/* At the end of the stream, output what is still in the decoder: as many samples as its latency,
- * after the last frame, from frames of silence. */
+/* At the end of the stream, or before a restart for other audio, output what is still in the decoder:
+ * as many samples as its latency, after the last frame, from frames of silence. */
 static int drain_frame(AVCodecContext *avctx, AVFrame *frame, int *got_frame_ptr)
 {
     AC4DecodeContext *s = avctx->priv_data;
@@ -7351,7 +7352,9 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     const int selected_id = s->selected_id, sample_rate = avctx->sample_rate;
     const uint64_t layout = avctx->ch_layout.u.mask;
     int ret, index, offset, size, lost, iframe, restart, start_offset, nb_samples;
-    int rs_phase, rs_out5, parsed = 0;
+    int rs_phase, rs_out5, changed, parsed = 0, drain = 0;
+    int packet_phase, packet_counter, packet_rate_index;
+    int64_t packet_samples;
     float rs_cutoff;
     int end = avpkt->size, consumed = avpkt->size;
     const SubstreamInfo *ssinfo;
@@ -7370,6 +7373,18 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         s->packet_scheduled = 0;
     }
     s->next_sync_frame = NULL;
+    if (s->draining) {
+        ret = drain_frame(avctx, frame, got_frame_ptr);
+        if (ret < 0)
+            return ret;
+        if (*got_frame_ptr) {
+            s->next_sync_frame = avpkt->data;
+            return 0;
+        }
+        s->draining = 0;
+        reset_substream(s);
+        s->channel_mode = -1;
+    }
     if (avpkt->size < 8) {
         av_log(s->avctx, AV_LOG_ERROR, "invalid packet size: %d\n", avpkt->size);
         return AVERROR_INVALIDDATA;
@@ -7405,6 +7420,10 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     if (ret < 0)
         goto skip;
     parsed = 1;
+    packet_samples    = s->packet_samples;
+    packet_phase      = s->packet_phase;
+    packet_counter    = s->packet_counter;
+    packet_rate_index = s->packet_rate_index;
     s->packet_samples += gap_samples(s->packet_counter, s->sequence_counter, s->iframe_global,
                                      s->packet_rate_index);
     s->packet_phase      = next_phase(s->sequence_counter, s->packet_phase);
@@ -7421,6 +7440,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
               ssinfo->channel_mode != s->channel_mode ||
               ssinfo->back_channels_present != s->back_channels_present ||
               ssinfo->top_channels_present  != s->top_channels_present;
+    changed = restart;
     lost = s->have_iframe && !restart ? lost_frames(s->sequence_counter_prev, s->sequence_counter) : 0;
     if (s->iframe_global && !s->sequence_counter && !s->left_out)
         lost = 0;                   // a splice prepared for seamless output (TS 103 190-1 4.3.3.2.2)
@@ -7504,6 +7524,12 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         s->unsupported = ret == AVERROR_PATCHWELCOME;
     if (ret < 0)
         goto reject;
+    if (saved && changed && saved->drain_samples > 0) {
+        /* this frame can be decoded: first output the end of the audio before it, from the state
+         * of the frame before, then start again with this frame */
+        drain = 1;
+        goto fail;
+    }
 
     /* The codec runs at an internal frame length tied to the video frame rate (frame_len_base);
      * a sample rate converter takes it to the external rate, 48 kHz, at the decoder resampling
@@ -7653,10 +7679,17 @@ fail:
         reset_substream(s);
     }
 skip:
-    if (parsed)
-        s->packet_samples += frame_samples(s->frame_rate_index, s->packet_phase);
-    if (ret >= 0)
-        s->left_out = 1;
+    if (drain) {
+        s->packet_samples    = packet_samples;
+        s->packet_phase      = packet_phase;
+        s->packet_counter    = packet_counter;
+        s->packet_rate_index = packet_rate_index;
+    } else {
+        if (parsed)
+            s->packet_samples += frame_samples(s->frame_rate_index, s->packet_phase);
+        if (ret >= 0)
+            s->left_out = 1;
+    }
     /* the state is still that of the previous frame, so the next one will find this one missing,
      * and concealment and the drain go on at its rate */
     if (s->have_iframe) {
@@ -7664,6 +7697,12 @@ skip:
         s->selected_id = selected_id;
     }
     s->sequence_counter = s->sequence_counter_prev;
+    if (drain) {
+        /* the caller gives the rest of the packet again, here all of it */
+        s->draining = 1;
+        s->next_sync_frame = avpkt->data;
+        return ac4_decode_frame(avctx, frame, got_frame_ptr, avpkt);
+    }
     if (ret >= 0 && consumed < avpkt->size)
         s->next_sync_frame = avpkt->data + consumed;
     return ret;
@@ -7677,6 +7716,7 @@ static av_cold void ac4_flush(AVCodecContext *avctx)
     s->sequence_counter_prev = 0;
     s->unsupported = 0;
     s->next_sync_frame = NULL;
+    s->draining = 0;
     s->packet_skip = 0;
     reset_substream(s);
 }
