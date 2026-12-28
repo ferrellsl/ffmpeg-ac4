@@ -267,8 +267,8 @@ typedef struct SubstreamChannel {
 
     DECLARE_ALIGNED(32, float, pcm)[1312 + 2048]; ///< frame alignment delay line, then the new samples
 
-    DECLARE_ALIGNED(32, float, qmf_filt)[640];
-    DECLARE_ALIGNED(32, float, qsyn_filt)[1280];
+    DECLARE_ALIGNED(32, float, qmf_filt)[640 - 64];    ///< the last inputs of the QMF analysis, newest first
+    DECLARE_ALIGNED(32, float, qsyn_filt)[1280 - 128]; ///< the same for the synthesis
     DECLARE_ALIGNED(32, float, Q)[2][42][64]; ///< the last ts_offset_hfgen slots are of the next frame
     DECLARE_ALIGNED(32, float, Q_low)[2][42][64];
     DECLARE_ALIGNED(32, float, Q_low_prev)[2][42][64];
@@ -4690,8 +4690,9 @@ static void front_channel_processing(AC4DecodeContext *s, Substream *ss)
  * with every other value negated is the DST-IV of the input, also in reverse order. */
 static void qmf_analysis(AC4DecodeContext *s, SubstreamChannel *ssch)
 {
-    float *qmf_filt = ssch->qmf_filt;
+    const int num_ts = s->num_qmf_timeslots;
     float *pcm = ssch->pcm;
+    LOCAL_ALIGNED_32(float, buf, [2048 + 640 - 64]);
     LOCAL_ALIGNED_32(float, u, [128]);
     LOCAL_ALIGNED_32(float, re, [64]);
     LOCAL_ALIGNED_32(float, im, [64]);
@@ -4701,11 +4702,13 @@ static void qmf_analysis(AC4DecodeContext *s, SubstreamChannel *ssch)
         memmove(ssch->Q[c][0], ssch->Q[c][s->num_qmf_timeslots],
                 s->ts_offset_hfgen * sizeof(ssch->Q[c][0]));
 
-    for (int ts = 0; ts < s->num_qmf_timeslots; ts++) {
-        const int out = s->ts_offset_hfgen + ts;
+    /* the time-domain input samples run backwards from the end of buf, so that they don't have to be
+     * shifted for each time slot */
+    memcpy(buf + 64 * num_ts, ssch->qmf_filt, sizeof(ssch->qmf_filt));
 
-        /* shift time-domain input samples by 64 */
-        memmove(qmf_filt + 64, qmf_filt, sizeof(*qmf_filt) * (640 - 64));
+    for (int ts = 0; ts < num_ts; ts++) {
+        const int out = s->ts_offset_hfgen + ts;
+        float *qmf_filt = buf + 64 * (num_ts - 1 - ts);
 
         /* feed new audio samples */
         for (int sb = 63; sb >= 0; sb--)
@@ -4732,19 +4735,23 @@ static void qmf_analysis(AC4DecodeContext *s, SubstreamChannel *ssch)
         for (int sb = 0; sb < 64; sb++)
             ssch->Q[0][out][sb] = out_re[63 - sb];
     }
+
+    memcpy(ssch->qmf_filt, buf, sizeof(ssch->qmf_filt));
 }
 
 static void qmf_synthesis(AC4DecodeContext *s, SubstreamChannel *ssch, float *pcm)
 {
-    float *qsyn_filt = ssch->qsyn_filt;
+    const int num_ts = s->num_qmf_timeslots;
+    LOCAL_ALIGNED_32(float, buf, [2 * 2048 + 1280 - 128]);
     LOCAL_ALIGNED_32(float, in_im, [64]);
     LOCAL_ALIGNED_32(float, re, [64]);
     LOCAL_ALIGNED_32(float, im, [64]);
     LOCAL_ALIGNED_32(float, w, [64]);
 
-    for (int ts = 0; ts < s->num_qmf_timeslots; ts++) {
-        /* shift samples by 128 */
-        memmove(qsyn_filt + 128, qsyn_filt, sizeof(*qsyn_filt) * (1280 - 128));
+    memcpy(buf + 128 * num_ts, ssch->qsyn_filt, sizeof(ssch->qsyn_filt));   // as in qmf_analysis()
+
+    for (int ts = 0; ts < num_ts; ts++) {
+        float *qsyn_filt = buf + 128 * (num_ts - 1 - ts);
 
         /* the sums of pseudocode 66 over the subbands, of which the second half mirrors the first */
         for (int sb = 0; sb < 64; sb += 2) {
@@ -4767,6 +4774,8 @@ static void qmf_synthesis(AC4DecodeContext *s, SubstreamChannel *ssch, float *pc
         }
         memcpy(pcm + ts * 64, w, 64 * sizeof(*pcm));
     }
+
+    memcpy(ssch->qsyn_filt, buf, sizeof(ssch->qsyn_filt));
 }
 
 static void spectral_synthesis(AC4DecodeContext *s, SubstreamChannel *ssch)
