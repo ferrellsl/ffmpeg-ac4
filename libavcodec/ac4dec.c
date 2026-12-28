@@ -473,6 +473,11 @@ typedef struct AC4DecodeContext {
 
     float              quant_lut[8192];
 
+    /* the input position and filter phase of each output sample, for the values in rs_pos_key; they
+     * are worked out again when those change */
+    int                rs_pos_key[4];
+    uint16_t           rs_pos[2048], rs_pos_phase[2048];
+
     av_tx_fn           qmf_tx_fn;              ///< inverse MDCT of 64 subbands for the QMF filter banks
     AVTXContext       *qmf_tx_ctx;
 } AC4DecodeContext;
@@ -6917,7 +6922,7 @@ static int resampler_samples(AC4DecodeContext *s)
 /* Output sample k of the five frames, counted from 1, lies at input sample 5 * n * k / rs_out5 from
  * their start; this frame outputs those after its first input sample up to its last, delayed by
  * half the filter length. */
-static void resample(AC4DecodeContext *s, float *in, float *out, int nb_samples)
+static void resampler_positions(AC4DecodeContext *s, int nb_samples)
 {
     const int n = s->frame_len_base, t = s->rs_phase, out5 = s->rs_out5;
     const int step = 5 * n / out5, step_rem = 5 * n % out5;
@@ -6925,17 +6930,9 @@ static void resample(AC4DecodeContext *s, float *in, float *out, int nb_samples)
     int ip  = pos >= 0 ? pos / out5 : -((-pos + out5 - 1) / out5);     // input sample before it
     int rem = pos - (int64_t)ip * out5;                                 // and the fraction, of out5
 
-    LOCAL_ALIGNED_32(float, x, [8], [RS_TAPS + 2048 + 8]);
-
-    /* scalarproduct_float() needs aligned input: one copy for each position of it to a multiple of 8 */
-    for (int k = 0; k < 8; k++)
-        memcpy(x[k], in + k, (RS_TAPS + n + 1 - k) * sizeof(*in));
     for (int i = 0; i < nb_samples; i++) {
-        const float *src = in + RS_TAPS + ip - (RS_TAPS / 2 - 1);
-        const float *h = s->rs_filter[(rem * RS_PHASES + out5 / 2) / out5];
-        const int o = src - in;
-
-        out[i] = s->fdsp->scalarproduct_float(x[o & 7] + (o & ~7), h, RS_TAPS);
+        s->rs_pos[i]       = RS_TAPS + ip - (RS_TAPS / 2 - 1);
+        s->rs_pos_phase[i] = (rem * RS_PHASES + out5 / 2) / out5;
 
         ip  += step;
         rem += step_rem;
@@ -6943,6 +6940,28 @@ static void resample(AC4DecodeContext *s, float *in, float *out, int nb_samples)
             rem -= out5;
             ip++;
         }
+    }
+}
+
+static void resample(AC4DecodeContext *s, float *in, float *out, int nb_samples)
+{
+    const int n = s->frame_len_base;
+    const int key[4] = { n, s->rs_out5, s->rs_phase, nb_samples };
+    LOCAL_ALIGNED_32(float, x, [8], [RS_TAPS + 2048 + 8]);
+
+    av_assert1(nb_samples <= FF_ARRAY_ELEMS(s->rs_pos));
+    if (memcmp(key, s->rs_pos_key, sizeof(key))) {
+        resampler_positions(s, nb_samples);
+        memcpy(s->rs_pos_key, key, sizeof(key));
+    }
+
+    /* scalarproduct_float() needs aligned input: one copy for each position of it to a multiple of 8 */
+    for (int k = 0; k < 8; k++)
+        memcpy(x[k], in + k, (RS_TAPS + n + 1 - k) * sizeof(*in));
+    for (int i = 0; i < nb_samples; i++) {
+        const int o = s->rs_pos[i];
+
+        out[i] = s->fdsp->scalarproduct_float(x[o & 7] + (o & ~7), s->rs_filter[s->rs_pos_phase[i]], RS_TAPS);
     }
     memcpy(in, in + n, RS_TAPS * sizeof(*in));
 }
