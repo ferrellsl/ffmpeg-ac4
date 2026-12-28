@@ -4441,6 +4441,8 @@ static void scale_spec(AC4DecodeContext *s, int ch)
         int sfb = ssch->offset2sfb[k];
         int g = ssch->offset2g[k];
 
+        if (!x)
+            continue;
         ssch->scaled_spec[k] = ssch->sf_gain[g][sfb] * copysignf(quant_lut[FFABS(x)], x);
     }
 
