@@ -12,23 +12,24 @@ FFmpeg's own README is [README-FFmpeg.md](README-FFmpeg.md).
 ## The patch
 
 This branch carries the decoder from FFmpeg pull request
-[#26821](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26821), as of its
-fifteenth revision (December 22, 2026), on FFmpeg 9.1, with two small fixes by
-Michael Niedermayer on top. The same code on FFmpeg master is the
-[ac4-upstream](https://github.com/ferrellsl/ffmpeg-ac4/tree/ac4-upstream)
+[#26821](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26821), as of December 28,
+2026, on FFmpeg 9.1. It includes two fixes by Michael Niedermayer. The decoder
+source is the same file as in the pull request. The same code on FFmpeg master
+is the [ac4-upstream](https://github.com/ferrellsl/ffmpeg-ac4/tree/ac4-upstream)
 branch. The whole change against FFmpeg 9.1, without the README files:
 
     git diff 76353be HEAD -- libavcodec doc tests
 
-Three more changes are not in the pull request yet:
+## Getting and building it
 
-- The high-frequency extension (A-SPX) adds its noise and tones with the
-  polarity that the specification gives. The rest of the signal was inverted
-  at that point.
-- The QMF filter banks use a fast transform.
-- The sample rate converter uses FFmpeg's assembly code.
+    git clone --depth 1 -b ffmpeg-9.1 https://github.com/ferrellsl/ffmpeg-ac4.git
+    cd ffmpeg-ac4
+    ./configure
+    make
 
-The last two make the decoder about 1.8 to 1.95 times faster on our test streams.
+The decoder is on by default and needs no extra libraries. To check it:
+
+    ./ffmpeg -decoders | grep ac4
 
 ## What it decodes
 
@@ -62,11 +63,9 @@ need the parser.
 
 ## How it was checked
 
-- The FFmpeg tests of the pull request (`make fate-ac4`), on FFmpeg 9.1 as
-  well as on master, and full decodes of our test streams, which match on
-  both. The change of polarity changes the decoded samples, so the four PCM
-  references in FFmpeg's sample suite don't match this branch; the tests were
-  run against new ones.
+- The AC-4 tests of the pull request (`make fate-ac4`, with FFmpeg's sample
+  suite), on FFmpeg 9.1 as well as on master, and full decodes of our test
+  streams, which match on both.
 - Against Dolby's decode of the same program, from the AC-4 Online Delivery
   Kit 1.5, and against the E-AC-3 version of Dolby's Audio ID content.
 - By fuzzing, with AddressSanitizer and UndefinedBehaviorSanitizer.
