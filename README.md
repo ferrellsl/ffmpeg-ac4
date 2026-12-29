@@ -1,34 +1,55 @@
 # FFmpeg with an AC-4 audio decoder
 
-This is FFmpeg 4.3 (a development snapshot from early 2021) with an **AC-4
-audio decoder**: Dolby's audio format used by ATSC 3.0 ("NextGen TV")
-broadcasts, some DVB services and streaming. The decoder,
-`libavcodec/ac4dec.c`, is Paul B Mahol's (2019); AC-4 is also read from raw
-`.ac4` files, MP4 and MPEG-TS.
+FFmpeg with an **AC-4 audio decoder**: Dolby's audio format used by ATSC 3.0
+("NextGen TV") broadcasts, some DVB services and streaming. FFmpeg itself can
+find AC-4 in a file or broadcast, but can't decode it yet.
 
-It is the FFmpeg behind a Kodi build that plays AC-4 sound.
+## Which version to use
 
-**New: 5.1.4 Atmos broadcasts now play as 5.1** on the [`ffmpeg-6.0.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-6.0.1) branch, in the [Kodi builds](https://github.com/ferrellsl/kodi-ac4/releases/latest). This older FFmpeg 4.3 tree rejects such streams with an error.
+| Branch | FFmpeg | For |
+|---|---|---|
+| [`ffmpeg-9.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-9.1) | 9.1 | **Most people.** The current decoder on a release of FFmpeg |
+| [`ac4-upstream`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ac4-upstream) | development version, December 27, 2026 | The current decoder on FFmpeg master, the same code as the pull request |
+| [`ffmpeg-6.0.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-6.0.1) | 6.0.1 | An older decoder, for players based on Kodi 21.3 |
+| `master` (this one) | 4.3 | The first version, kept for its history |
 
-## The current version: FFmpeg 9.1
+New work goes into `ffmpeg-9.1` and `ac4-upstream`. The older branches don't
+have its fixes, among them fixes for crashes on damaged streams.
 
-New work goes into the [`ffmpeg-9.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-9.1)
-branch. It has the decoder as a single small patch, fixes crashes on damaged
-streams, and is slightly more accurate. This FFmpeg 4.3 tree and the
-`ffmpeg-6.0.1` branch don't have those fixes.
+    git clone --depth 1 -b ffmpeg-9.1 https://github.com/ferrellsl/ffmpeg-ac4.git
+    cd ffmpeg-ac4
+    ./configure
+    make
 
-## Kodi 21.3 and FFmpeg 6.0.1
+The decoder is on by default and needs no extra libraries.
 
-The decoder has been ported to FFmpeg 6.0.1, the FFmpeg that Kodi 21.3
-"Omega" uses, and a Kodi 21.3 for Windows with AC-4 is available at
-[ferrellsl/kodi-ac4](https://github.com/ferrellsl/kodi-ac4). The installer
-is on its [Releases](https://github.com/ferrellsl/kodi-ac4/releases) page.
-The port is a single patch to FFmpeg 6.0.1,
-[`0006-ffmpeg-ac4-decoder.patch`](https://github.com/ferrellsl/kodi-ac4/blob/main/patches/0006-ffmpeg-ac4-decoder.patch);
-the FFmpeg 6.0.1 tree it comes from is the branch
-[`ffmpeg-6.0.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-6.0.1)
-of this repository. Both decode the same (see "Changes in this repository"
-below).
+## What the current version decodes
+
+- Mono, stereo and 5.1, including parametric surrounds (A-CPL) and the
+  high-frequency extension (A-SPX), as ATSC 3.0 broadcasters send them.
+- 5.1.4 and 7.1.4 channel-based immersive audio, with all its channels or
+  downmixed to 5.1 or 7.1.
+- Immersive stereo (IMS), decoded as stereo.
+- Several presentations (such as languages) in one stream.
+
+The output is 48 kHz (or 44.1 kHz for streams coded at that rate). Object audio
+(A-JOC) and a few less common modes are not supported; the
+[`ffmpeg-9.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-9.1) README
+has the list, the decoder's options, and how it was checked.
+
+## Where it comes from
+
+The decoder, `libavcodec/ac4dec.c`, was written by Paul B Mahol (2019, LGPL 2.1
+or later) and is extended here. The current version also has two fixes by
+Michael Niedermayer. It has been submitted to FFmpeg as pull request
+[#26821](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/26821).
+
+## Players that use it
+
+- [Direct Tuner TV](https://github.com/ferrellsl/kodi-ac4), based on Kodi 21.3,
+  for Windows, Linux and Android. The `ffmpeg-6.0.1` branch goes with it.
+- [inputstream.ac4](https://github.com/ferrellsl/inputstream.ac4), an add-on
+  for standard Kodi (early test version).
 
 ## Support
 
@@ -44,7 +65,12 @@ on a stream that plays fine elsewhere) are welcome as
 [GitHub issues](https://github.com/ferrellsl/ffmpeg-ac4/issues): say what the
 stream is, and attach a short sample if you can.
 
-## What it decodes
+## The first version: FFmpeg 4.3 (this branch)
+
+This branch is FFmpeg 4.3 (a development snapshot from early 2021) with the
+decoder. Everything below is about this old version only.
+
+### What it decodes
 
 - Mono, stereo and 5.1 AC-4 (the forms broadcasters mostly use), and 7.1.
 - 5.1 with parametric surrounds (A-CPL) and the high-frequency extension
@@ -60,7 +86,7 @@ resampling to the caller (FFmpeg's resampler, or Kodi's): **46034 Hz** for
 no resampling is needed. To get 48 kHz from the command line, add
 `-ar 48000`.
 
-## How it was checked
+### How it was checked
 
 Against Dolby's own decode of the same program: the AC-4 Online Delivery
 Kit 1.5 from Dolby carries the same material as AC-4 5.1 and as Dolby Digital
@@ -72,7 +98,7 @@ normalization differs). The kit's channel-identification signal decodes
 with every channel within 1-2 dB of the DD+ version, second by second, and
 its 29.97 fps version lasts as long as the reference.
 
-## Known limitations
+### Known limitations
 
 - **A-CPL is done for 5.x codec modes ASPX_ACPL_1 and ASPX_ACPL_2** (those
   found in ATSC 3.0 broadcasts and Dolby's test material). ASPX_ACPL_3 and
@@ -81,7 +107,7 @@ its 29.97 fps version lasts as long as the reference.
   configurations with height channels) is not supported here**: such frames
   are rejected with an error. 5.1.4 is decoded on the `ffmpeg-6.0.1` branch.
 
-## Changes in this repository
+### Changes in this repository
 
 - **Parametric surrounds (A-CPL) for 5.x.** Much 5.1 on ATSC 3.0 is sent as
   left, right, center and LFE, the surrounds described by parameters for the
@@ -136,7 +162,7 @@ its 29.97 fps version lasts as long as the reference.
   ("operand type mismatch for `shr`"), so the tree builds with today's
   MSYS2/MinGW-w64 GCC.
 
-## Building
+### Building
 
 As any FFmpeg of its time: `./configure` (for example
 `--enable-shared --disable-static`), then `make`. It has been built with
