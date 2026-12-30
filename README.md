@@ -3,6 +3,21 @@
 FFmpeg with an **AC-4 audio decoder**: Dolby's audio format used by ATSC 3.0
 ("NextGen TV") broadcasts, some DVB services and streaming. 
 
+## What the current version decodes
+
+- Mono, stereo and 5.1, including parametric surrounds (A-CPL) and the
+  high-frequency extension (A-SPX), as ATSC 3.0 broadcasters send them.
+- 5.1.4 and 7.1.4 channel-based immersive audio, with all its channels or
+  downmixed to 5.1 or 7.1.
+- Immersive stereo (IMS), decoded as stereo.
+- Several presentations (such as languages) in one stream.
+
+The output is 48 kHz (or 44.1 kHz for streams coded at that rate). Object audio
+(A-JOC) and a few less common modes are not supported; the
+[`ffmpeg-9.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-9.1) README
+has the list, the decoder's options, and how it was checked.
+
+
 ## Which version to use
 
 | Branch | FFmpeg | For |
@@ -22,19 +37,7 @@ have its fixes, among them fixes for crashes on damaged streams.
 
 The decoder is on by default and needs no extra libraries.
 
-## What the current version decodes
 
-- Mono, stereo and 5.1, including parametric surrounds (A-CPL) and the
-  high-frequency extension (A-SPX), as ATSC 3.0 broadcasters send them.
-- 5.1.4 and 7.1.4 channel-based immersive audio, with all its channels or
-  downmixed to 5.1 or 7.1.
-- Immersive stereo (IMS), decoded as stereo.
-- Several presentations (such as languages) in one stream.
-
-The output is 48 kHz (or 44.1 kHz for streams coded at that rate). Object audio
-(A-JOC) and a few less common modes are not supported; the
-[`ffmpeg-9.1`](https://github.com/ferrellsl/ffmpeg-ac4/tree/ffmpeg-9.1) README
-has the list, the decoder's options, and how it was checked.
 
 ## Where it comes from
 
