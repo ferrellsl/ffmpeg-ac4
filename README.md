@@ -1,8 +1,7 @@
 # FFmpeg with an AC-4 audio decoder
 
 FFmpeg with an **AC-4 audio decoder**: Dolby's audio format used by ATSC 3.0
-("NextGen TV") broadcasts, some DVB services and streaming. FFmpeg itself can
-find AC-4 in a file or broadcast, but can't decode it yet.
+("NextGen TV") broadcasts, some DVB services and streaming. 
 
 ## Which version to use
 
