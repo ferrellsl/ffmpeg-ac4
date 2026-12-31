@@ -429,6 +429,7 @@ typedef struct AC4DecodeContext {
     int64_t         anchor_pts;
     int64_t         anchor_samples;
     const uint8_t  *next_sync_frame;        ///< in the packet, after the one decoded last
+    int             concealing;             ///< output went on for some of the frames lost before it
     int64_t         packet_pts;             ///< timestamp of the packet
     int64_t         packet_samples;         ///< from the start of the packet to the current frame
     int             packet_phase;           ///< like rs_phase, also for frames that aren't decoded
@@ -1494,6 +1495,7 @@ static void reset_substream(AC4DecodeContext *s)
     s->control_pos = 0;
     s->have_iframe = 0;
     s->left_out = 0;
+    s->concealing = 0;
     memset(s->rs_in, 0, sizeof(s->rs_in));
     s->rs_phase = -1;
     /* the output starts again with the latency of the decoder; what was still in it is lost */
@@ -6714,8 +6716,7 @@ static void qmf_processing(AC4DecodeContext *s, Substream *ss)
 }
 
 /* Put a silent frame in place of one that was lost: the signal before the gap fades out, and the
- * signal, the delayed control data and the filters stay aligned with each other. It is rendered
- * only if pcm is set: at the end of the stream, and into the sample rate converter. */
+ * signal, the delayed control data and the filters stay aligned with each other. */
 static void conceal_frame(AC4DecodeContext *s, const SubstreamInfo *ssi, float *const *pcm)
 {
     Substream *ss = &s->substream;
@@ -6753,12 +6754,7 @@ static void conceal_frame(AC4DecodeContext *s, const SubstreamInfo *ssi, float *
     qmf_processing(s, ss);
     restore_control(s);
 
-    if (pcm) {
-        render_output(s, ssi, pcm);
-        return;
-    }
-    for (int ch = 0; ch < ss->nb_ssch; ch++)
-        qmf_synthesis(s, &ss->ssch[ch], s->render_pcm[0]);
+    render_output(s, ssi, pcm);
 }
 
 static const SubstreamInfo *presentation_substream(const AC4DecodeContext *s, const PresentationInfo *p)
@@ -7280,21 +7276,11 @@ static void schedule_cuts(AC4DecodeContext *s, const AVPacket *avpkt, int nb_sam
     s->packet_scheduled = 1;
 }
 
-/* A lost frame has no output. What would have been left out of it is left out with it, and the
- * time goes on. */
-static void skip_lost_output(AC4DecodeContext *s, int sequence_counter)
-{
-    /* the next frame sets the phase of the sample rate converter again */
-    const int n = output_samples(s, sequence_counter % 5);
-    AC4Cut part[MAX_CUTS];
-
-    take_cuts(s, n, part);
-    s->anchor_samples += n;
-}
-
-/* At the end of the stream, or before a restart for other audio, output what is still in the decoder:
- * as many samples as its latency, after the last frame, from frames of silence. */
-static int drain_frame(AVCodecContext *avctx, AVFrame *frame, int *got_frame_ptr)
+/* Output what is in the decoder from a frame of silence, in place of the lost one with this sequence
+ * counter, or to drain the decoder if that is 0. The end of the audio before a lost frame comes out
+ * first; the time of the lost frame itself is left out of the output. If the cuts take all of it,
+ * frame->nb_samples is 0. */
+static int output_silent_frame(AVCodecContext *avctx, AVFrame *frame, int sequence_counter)
 {
     AC4DecodeContext *s = avctx->priv_data;
     const SubstreamInfo ssi = {
@@ -7302,37 +7288,53 @@ static int drain_frame(AVCodecContext *avctx, AVFrame *frame, int *got_frame_ptr
         .back_channels_present = s->back_channels_present,
         .top_channels_present  = s->top_channels_present,
     };
+    const int prev = s->sequence_counter, rs_phase = s->rs_phase;
     float *pcm[12];
     int ret;
+
+    s->sequence_counter = sequence_counter;     // for the phase of the sample rate converter
+    frame->nb_samples = s->rs_out5 ? resampler_samples(s) : s->frame_len_base;
+    if ((ret = get_output_buffer(avctx, frame)) < 0) {
+        /* nothing was taken out of the decoder: the caller can try again */
+        s->sequence_counter = prev;
+        s->rs_phase = rs_phase;
+        return ret;
+    }
+    for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
+        pcm[ch] = s->rs_out5 ? s->rs_in[ch] + RS_TAPS : (float *)frame->extended_data[ch];
+
+    conceal_frame(s, &ssi, pcm);
+    if (s->rs_out5)
+        for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
+            resample(s, s->rs_in[ch], (float *)frame->extended_data[ch], frame->nb_samples);
+
+    if (sequence_counter) {
+        add_cut(s, s->latency, s->latency + frame->nb_samples, 0, 0);
+    } else {
+        frame->nb_samples = FFMIN(frame->nb_samples, s->drain_samples);
+        s->drain_samples -= frame->nb_samples;
+    }
+
+    frame->pts = AV_NOPTS_VALUE;    // not that of the last packet
+    finish_output(avctx, frame);
+    return 0;
+}
+
+/* At the end of the stream, or before a restart, output what is still in the decoder:
+ * as many samples as its latency, after the last frame, from frames of silence. */
+static int drain_frame(AVCodecContext *avctx, AVFrame *frame, int *got_frame_ptr)
+{
+    AC4DecodeContext *s = avctx->priv_data;
 
     if (!s->have_iframe)
         return 0;
 
     /* a frame that is cut out entirely would end the drain: go on to the next one */
     while (s->drain_samples > 0) {
-        const int sequence_counter = s->sequence_counter, rs_phase = s->rs_phase;
+        const int ret = output_silent_frame(avctx, frame, 0);
 
-        s->sequence_counter = 0;    // the next frame for the phase of the sample rate converter
-        frame->nb_samples = s->rs_out5 ? resampler_samples(s) : s->frame_len_base;
-        if ((ret = get_output_buffer(avctx, frame)) < 0) {
-            /* nothing was taken out of the decoder: the caller can try again */
-            s->sequence_counter = sequence_counter;
-            s->rs_phase = rs_phase;
+        if (ret < 0)
             return ret;
-        }
-        for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
-            pcm[ch] = s->rs_out5 ? s->rs_in[ch] + RS_TAPS : (float *)frame->extended_data[ch];
-
-        conceal_frame(s, &ssi, pcm);
-        if (s->rs_out5)
-            for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
-                resample(s, s->rs_in[ch], (float *)frame->extended_data[ch], frame->nb_samples);
-
-        frame->nb_samples = FFMIN(frame->nb_samples, s->drain_samples);
-        s->drain_samples -= frame->nb_samples;
-
-        frame->pts = AV_NOPTS_VALUE;    // not that of the last packet
-        finish_output(avctx, frame);
         if (frame->nb_samples) {
             *got_frame_ptr = 1;
             return 0;
@@ -7352,7 +7354,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     const int selected_id = s->selected_id, sample_rate = avctx->sample_rate;
     const uint64_t layout = avctx->ch_layout.u.mask;
     int ret, index, offset, size, lost, iframe, restart, start_offset, nb_samples;
-    int rs_phase, rs_out5, changed, parsed = 0, drain = 0;
+    int rs_phase, rs_out5, parsed = 0, drain = 0, repeat = 0;
     int packet_phase, packet_counter, packet_rate_index;
     int64_t packet_samples;
     float rs_cutoff;
@@ -7440,7 +7442,6 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
               ssinfo->channel_mode != s->channel_mode ||
               ssinfo->back_channels_present != s->back_channels_present ||
               ssinfo->top_channels_present  != s->top_channels_present;
-    changed = restart;
     lost = s->have_iframe && !restart ? lost_frames(s->sequence_counter_prev, s->sequence_counter) : 0;
     if (s->iframe_global && !s->sequence_counter && !s->left_out)
         lost = 0;                   // a splice prepared for seamless output (TS 103 190-1 4.3.3.2.2)
@@ -7451,7 +7452,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         ret = s->unsupported ? AVERROR_PATCHWELCOME : consumed;
         goto skip;
     }
-    if (lost)
+    if (lost && !s->concealing)
         av_log(s->avctx, AV_LOG_WARNING, "frames are missing: sequence counter %d after %d\n",
                s->sequence_counter, s->sequence_counter_prev);
 
@@ -7498,25 +7499,25 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         s->top_channels_present  = ssinfo->top_channels_present;
     }
 
-    for (int i = 0; i < lost; i++) {
-        skip_lost_output(s, (s->sequence_counter_prev + i) % 1020 + 1);
-        if (s->rs_out5 && i == lost - 1) {
-            /* the sample rate converter goes on from the end of the concealed frames */
-            const SubstreamInfo prev = {
-                .channel_mode          = s->channel_mode,
-                .back_channels_present = s->back_channels_present,
-                .top_channels_present  = s->top_channels_present,
-            };
+    while (lost--) {
+        const int counter = s->sequence_counter, counter_lost = s->sequence_counter_prev % 1020 + 1;
 
-            for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
-                pcm[ch] = s->rs_in[ch] + RS_TAPS;
-            conceal_frame(s, &prev, pcm);
-            for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++)
-                memcpy(s->rs_in[ch], s->rs_in[ch] + s->frame_len_base, RS_TAPS * sizeof(*s->rs_in[ch]));
-        } else {
-            conceal_frame(s, NULL, NULL);
+        ret = output_silent_frame(avctx, frame, counter_lost);
+        if (ret < 0)
+            goto skip;
+        s->sequence_counter      = counter;
+        s->sequence_counter_prev = counter_lost;
+        if (frame->nb_samples) {
+            /* come back to this packet for the next lost frame, or for its own */
+            frame->flags &= ~AV_FRAME_FLAG_KEY;
+            *got_frame_ptr = 1;
+            s->concealing  = 1;
+            repeat = 1;
+            goto skip;
         }
+        av_frame_unref(frame);
     }
+    s->concealing = 0;
 
     s->substream.ctl.channel_mode = ssinfo->channel_mode;
     ret = ac4_substream(s, ssinfo, avpkt->data + offset, size);
@@ -7524,7 +7525,7 @@ static int ac4_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         s->unsupported = ret == AVERROR_PATCHWELCOME;
     if (ret < 0)
         goto reject;
-    if (saved && changed && saved->drain_samples > 0) {
+    if (saved && saved->drain_samples > 0) {
         /* this frame can be decoded: first output the end of the audio before it, from the state
          * of the frame before, then start again with this frame */
         drain = 1;
@@ -7664,7 +7665,6 @@ reject:
     if (!saved) {
         /* forget what was parsed and go on from the frame before */
         copy_control(&s->substream, &s->control[(s->control_pos + s->control_delay - 1) % s->control_delay]);
-        s->sequence_counter_prev = (s->sequence_counter_prev + lost - 1) % 1020 + 1;    // concealed
         goto skip;
     }
 fail:
@@ -7679,7 +7679,7 @@ fail:
         reset_substream(s);
     }
 skip:
-    if (drain) {
+    if (drain || repeat) {
         s->packet_samples    = packet_samples;
         s->packet_phase      = packet_phase;
         s->packet_counter    = packet_counter;
@@ -7697,6 +7697,10 @@ skip:
         s->selected_id = selected_id;
     }
     s->sequence_counter = s->sequence_counter_prev;
+    if (repeat) {
+        s->next_sync_frame = avpkt->data;
+        return 0;
+    }
     if (drain) {
         /* the caller gives the rest of the packet again, here all of it */
         s->draining = 1;
