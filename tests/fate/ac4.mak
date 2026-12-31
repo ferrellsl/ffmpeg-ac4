@@ -48,3 +48,39 @@ fate-ac4-frame-length: CMD = probeframes -show_entries frame=nb_samples -of csv 
 
 FATE_SAMPLES_FFPROBE += $(FATE_AC4_FFPROBE-yes)
 fate-ac4: $(FATE_AC4_FFPROBE-yes)
+
+# Frame sizes and timestamps, with files of one or a few silent frames each. NUT stores
+# the samples to skip and discard with each packet, but has no codec tag for AC-4.
+define FATE_AC4_TIMING_TEST
+FATE_AC4_TIMING-$(call FRAMECRC, NUT, AC4, ARESAMPLE_FILTER $(3)) += fate-ac4-timing-$(1)
+fate-ac4-timing-$(1): CMD = framecrc -c:a ac4 $(4) -i $(TARGET_SAMPLES)/ac4/timing_$(2).nut -af aresample
+endef
+
+# The two cuts together cover the samples that are given at the end of the stream.
+$(eval $(call FATE_AC4_TIMING_TEST,drain-block,drain_block))
+# The skip and the discard overlap and together cover the first packet.
+$(eval $(call FATE_AC4_TIMING_TEST,overlap,overlap))
+$(eval $(call FATE_AC4_TIMING_TEST,skip,skip))
+# The packets before the start are only decoded.
+$(eval $(call FATE_AC4_TIMING_TEST,preroll,preroll,TRIM_BSF,-bsf:a trim=start=10560:preroll=1))
+# One packet has three sync frames.
+$(eval $(call FATE_AC4_TIMING_TEST,sync-frames,sync_frames))
+# One lost frame, and only the first packet has a timestamp.
+$(eval $(call FATE_AC4_TIMING_TEST,lost,lost,SETTS_BSF,-bsf:a "setts=ts=if(N\,NOPTS\,TS)"))
+# The first frame of the packet cannot be decoded. The skip goes on into the I-frame.
+$(eval $(call FATE_AC4_TIMING_TEST,dependent-start,dependent_start))
+# Sequence counters 0 and 2 at 29.97 fps, for two frames of 1601 samples.
+$(eval $(call FATE_AC4_TIMING_TEST,splice-2997,splice_2997))
+# 29.97 fps, then 30 fps, in two packets, in one, and with a frame missing in between.
+$(eval $(call FATE_AC4_TIMING_TEST,to-30fps,to_30fps))
+$(eval $(call FATE_AC4_TIMING_TEST,to-30fps-packet,to_30fps_packet))
+$(eval $(call FATE_AC4_TIMING_TEST,to-30fps-lost,to_30fps_lost))
+# The presentation goes on in the other substream, or another one starts there.
+$(eval $(call FATE_AC4_TIMING_TEST,moved,moved))
+$(eval $(call FATE_AC4_TIMING_TEST,other-audio,other_audio))
+# A frame that is not supported counts as a lost one, as when it is left out.
+$(eval $(call FATE_AC4_TIMING_TEST,unsupported-restart,unsupported_restart))
+$(eval $(call FATE_AC4_TIMING_TEST,unsupported-lost,unsupported_lost))
+
+FATE_SAMPLES_FFMPEG += $(FATE_AC4_TIMING-yes)
+fate-ac4: $(FATE_AC4_TIMING-yes)

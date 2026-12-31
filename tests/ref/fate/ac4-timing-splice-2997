@@ -1,0 +1,8 @@
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 48000
+#channel_layout_name 0: mono
+0,          0,          0,     1283,     2566, 0x00000000
+0,       1283,       1283,     1602,     3204, 0x00000000
+0,       2885,       2885,      316,      632, 0x00000000
