@@ -44,7 +44,8 @@ where AC-4 runs at another internal rate, such as 29.97 fps (ATSC 3.0) and
 25 fps, the decoder resamples to 48 kHz itself; at 29.97 fps frames have 1601
 or 1602 samples. The latency of the decoder is left out at the start and
 given at the end of the stream, so the audio lines up with the timestamps.
-Up to four lost frames are concealed.
+Lost frames leave a gap of their length in the timestamps, with the audio up to
+it kept; after more than four, decoding starts again at the next I-frame.
 
 **Options.** `presentation` selects a presentation by its `presentation_id`
 (or by index if the stream has none; the default picks the first one that can

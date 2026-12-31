@@ -15,7 +15,7 @@ fate-ac4-presentation-default: REF = $(SAMPLES)/ac4/audio_id_2ch_2997fps_2.pcm
 # of the decoder, as at the start.
 FATE_AC4-$(call PCM, AC4, AC4, NOISE_BSF ARESAMPLE_FILTER) += fate-ac4-presentation-id-loss
 fate-ac4-presentation-id-loss: CMD = pcm -presentation 0 -bsf:a "noise=drop=eq(n\,4)+between(n\,10\,29)" -i $(TARGET_SAMPLES)/ac4/presentations.ac4
-fate-ac4-presentation-id-loss: REF = $(SAMPLES)/ac4/presentations_loss_2.pcm
+fate-ac4-presentation-id-loss: REF = $(SAMPLES)/ac4/presentations_loss_3.pcm
 
 FATE_AC4-$(call PCM, MOV, AC4, ARESAMPLE_FILTER) += fate-ac4-514ch
 fate-ac4-514ch: CMD = pcm -i $(TARGET_SAMPLES)/ac4/audio_id_514ch_25fps.mp4 -frames:a 15
